@@ -37,6 +37,7 @@ class RidePreset {
     this.radar = const RadarSettings(),
     this.battery = const BatterySettings(),
     this.climb = const ClimbSettings(),
+    this.navigation = const NavigationSettings(),
     this.workout = const WorkoutSettings(),
     this.laps = const LapSettings(),
     this.lighting = const LightingSettings(),
@@ -132,6 +133,10 @@ class RidePreset {
   final RadarSettings radar;
   final BatterySettings battery;
   final ClimbSettings climb;
+
+  /// Boussole verrouillée au départ et profil de routage — voir
+  /// [NavigationSettings].
+  final NavigationSettings navigation;
   final WorkoutSettings workout;
   final LapSettings laps;
   final LightingSettings lighting;
@@ -312,6 +317,7 @@ class RidePreset {
       radar: RadarSettings.parse(raw['radar']),
       battery: BatterySettings.parse(raw['battery']),
       climb: ClimbSettings.parse(raw['climb']),
+      navigation: NavigationSettings.parse(raw['navigation']),
       workout: WorkoutSettings.parse(raw['workout']),
       laps: LapSettings.parse(raw['laps']),
       lighting: LightingSettings.parse(raw['lighting']),
@@ -1845,6 +1851,44 @@ class LightingSettings {
             ? raw['front_day_running'] as bool
             : fallback.frontDayRunning,
       ),
+    );
+  }
+}
+
+/// Réglages de navigation du profil : la boussole verrouillée dès le départ et
+/// le profil de routage (BRouter) des calculs faits en roulant — reroutage,
+/// destination, via. Contrat : `navigation` (`sanitize_navigation`, Rails).
+///
+/// Absent vaut « comme avant » : cap GPS, et profil de routage du compte.
+@immutable
+class NavigationSettings {
+  const NavigationSettings({
+    this.compassLocked = false,
+    this.routingSport,
+    this.routingProfile,
+  });
+
+  /// Démarre la sortie avec la boussole du téléphone verrouillée (le même état
+  /// que le tap sur la pastille, voir `RiderCompass.forced`) plutôt que le cap
+  /// GPS. Le tap reste libre dans les deux sens.
+  final bool compassLocked;
+
+  /// Sport (`cycling|mtb|hiking`) et spec de routage (`base~var=val`). Toujours
+  /// ensemble ou pas du tout : un profil n'a de sens que pour son sport.
+  final String? routingSport;
+  final String? routingProfile;
+
+  bool get hasRouting => routingSport != null && routingProfile != null;
+
+  static NavigationSettings parse(Object? raw) {
+    if (raw is! Map) return const NavigationSettings();
+    final sport = raw['routing_sport'];
+    final profile = raw['routing_profile'];
+    final both = sport is String && sport.isNotEmpty && profile is String && profile.isNotEmpty;
+    return NavigationSettings(
+      compassLocked: raw['compass_locked'] == true,
+      routingSport: both ? sport : null,
+      routingProfile: both ? profile : null,
     );
   }
 }

@@ -926,6 +926,8 @@ class _RideShellPageState extends State<RideShellPage>
     // — et ne mesure rien tant qu'on n'a pas comparé ses caps à la course GPS.
     if (_preset.sensors.compass && _preset.hasMap) {
       widget.compass?.start();
+      // `start` remet le forçage à faux : le réglage du profil passe après.
+      if (_preset.navigation.compassLocked) widget.compass?.forced = true;
       _compassTick = Timer.periodic(const Duration(milliseconds: 200), (_) {
         final compass = widget.compass;
         if (compass == null) return;
@@ -2381,6 +2383,10 @@ class _RideShellPageState extends State<RideShellPage>
         // y compris le premier — voir NavigationWebController.setDataSaver.
         unawaited(_web?.setDataSaver(widget.dataSaver.enabled) ?? Future.value());
         unawaited(_web?.setFreeClimbProfile(_preset.climb.freeProfile) ?? Future.value());
+        final nav = _preset.navigation;
+        if (nav.hasRouting) {
+          unawaited(_web?.setNavigationRouting(nav.routingSport!, nav.routingProfile!) ?? Future.value());
+        }
       case 'sim_fix':
         // Position du faux GPS de la page de simulation : voir `SimulatedGps`.
         SimulatedGps.instance.push(message);

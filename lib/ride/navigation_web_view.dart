@@ -228,6 +228,20 @@ class NavigationWebController {
   /// passée par-dessus). Elle en profite pour couper ses animations sans rien
   /// endormir : position, virages et arrivée continuent de tourner.
   ///
+  /// Impose le sport et le profil de routage du profil de sortie
+  /// (`NavigationSettings`). Rejoué à chaque `ready`. La page ne s'en sert que
+  /// sans tracé chargé : un tracé se reroute avec le profil qui l'a créé.
+  Future<void> setNavigationRouting(String sport, String profile) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.setNavigationRouting?.('
+        '${jsonEncode(sport)}, ${jsonEncode(profile)}));',
+      );
+    } catch (e) {
+      debugPrint('[web] profil de routage ignoré : $e');
+    }
+  }
+
   /// `?.` sur l'objet ET sur la méthode : un site plus ancien n'expose pas
   /// `setOccluded`, et l'appeler ne doit pas lever d'exception.
   Future<void> setOccluded(bool hidden) async {
