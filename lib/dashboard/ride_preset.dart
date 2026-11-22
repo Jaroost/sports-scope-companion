@@ -1675,7 +1675,11 @@ class BatterySettings {
 /// pas faire perdre le son en silence.
 @immutable
 class ClimbSettings {
-  const ClimbSettings({this.sounds = true, this.expandedByDefault = false});
+  const ClimbSettings({
+    this.sounds = true,
+    this.expandedByDefault = false,
+    this.freeProfile = true,
+  });
 
   final bool sounds;
 
@@ -1692,6 +1696,11 @@ class ClimbSettings {
   /// d'avant qu'il existe.
   final bool expandedByDefault;
 
+  /// Calcule-t-on le profil du col deviné en navigation libre (itinéraire
+  /// BRouter jusqu'au sommet, `useFreeClimbProfile` côté site) ? Vrai quand la
+  /// clé manque : un document d'avant ce réglage garde son comportement.
+  final bool freeProfile;
+
   static ClimbSettings parse(Object? raw) {
     if (raw is! Map) return const ClimbSettings();
     const fallback = ClimbSettings();
@@ -1701,6 +1710,9 @@ class ClimbSettings {
       expandedByDefault: raw['expanded_by_default'] is bool
           ? raw['expanded_by_default'] as bool
           : fallback.expandedByDefault,
+      freeProfile: raw['free_profile'] is bool
+          ? raw['free_profile'] as bool
+          : fallback.freeProfile,
     );
   }
 }

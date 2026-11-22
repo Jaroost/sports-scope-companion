@@ -2170,6 +2170,7 @@ class _RideShellPageState extends State<RideShellPage>
         // Même raison : la page repart de zéro à chaque (re)chargement,
         // y compris le premier — voir NavigationWebController.setDataSaver.
         unawaited(_web?.setDataSaver(widget.dataSaver.enabled) ?? Future.value());
+        unawaited(_web?.setFreeClimbProfile(_preset.climb.freeProfile) ?? Future.value());
       case 'sim_fix':
         // Position du faux GPS de la page de simulation : voir `SimulatedGps`.
         SimulatedGps.instance.push(message);

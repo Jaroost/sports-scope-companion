@@ -407,6 +407,20 @@ class NavigationWebController {
     }
   }
 
+  /// Active ou coupe le profil du col deviné en navigation libre
+  /// (`ClimbSettings.freeProfile`). Rejoué à chaque `ready` : la page repart de
+  /// zéro à chaque rechargement. `?.` comme `setDataSaver` : un site plus ancien
+  /// garde son comportement habituel.
+  Future<void> setFreeClimbProfile(bool enabled) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.setFreeClimbProfile?.($enabled));',
+      );
+    } catch (e) {
+      debugPrint('[web] profil de col libre ignoré : $e');
+    }
+  }
+
   /// `?.` sur l'objet ET sur la méthode : un site plus ancien n'expose pas ces
   /// commandes, et l'appeler ne doit pas lever d'exception.
   Future<void> _offlineCommand(String method) async {
