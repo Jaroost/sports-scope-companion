@@ -69,6 +69,22 @@ class VoiceDestination {
   int _session = 0;
   bool _live = false;
 
+  /// Ce que le moteur a compris jusque-là, mot après mot (résultats partiels
+  /// compris) : le popup d'écoute l'affiche en direct. Vidé à chaque ouverture
+  /// du micro.
+  final heard = ValueNotifier<String>('');
+
+  /// Interrompt tout de suite l'écoute et la voix en cours (bouton « Annuler »
+  /// du popup). L'écoute rend alors ce qu'elle avait ; c'est à l'appelant, qui
+  /// sait qu'il a annulé, de l'ignorer.
+  Future<void> abort() async {
+    _finish(_session);
+    try {
+      await _stt.cancel();
+      await _tts.stop();
+    } catch (_) {}
+  }
+
   /// Clôt l'écoute [session] avec ce qui a été entendu (`null` si rien) ; sans
   /// effet si une autre écoute a pris le relais.
   void _finish(int session) {
@@ -128,6 +144,7 @@ class VoiceDestination {
       _live = false;
       final done = _pending = Completer<String?>();
       _heard = '';
+      heard.value = '';
       await _stt.listen(
         listenOptions: SpeechListenOptions(
           localeId: 'fr_FR',
@@ -142,6 +159,7 @@ class VoiceDestination {
         onResult: (r) {
           if (session != _session) return;
           _heard = r.recognizedWords;
+          heard.value = _heard;
           debugPrint('[voix] entendu : « $_heard »${r.finalResult ? ' (final)' : ''}');
           if (r.finalResult) _finish(session);
         },
@@ -169,6 +187,7 @@ class VoiceDestination {
   }
 
   Future<void> dispose() async {
+    heard.dispose();
     try {
       await _stt.cancel();
       await _tts.stop();

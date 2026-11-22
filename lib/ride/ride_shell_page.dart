@@ -1634,52 +1634,130 @@ class _RideShellPageState extends State<RideShellPage>
     _openTarget(const NavigationTarget.free());
   }
 
-  /// La confirmation d'une destination dictée : un « oui » à voix haute **ou** un
-  /// tap sur « Y aller », le premier qui arrive. Un « oui » seul est un mot très
-  /// court que le moteur de reconnaissance hors ligne ne remonte pas toujours
-  /// (mesuré : `error_speech_timeout` sur une réponse prononcée) ; sans le
-  /// bouton, une réponse non reconnue enterrait la destination.
+  /// Le popup de la destination dictée : ce qu'on dit s'écrit en direct, l'état
+  /// (« Je vous écoute… », « Recherche… ») et, une fois le lieu trouvé, le choix
+  /// « Y aller » / « Annuler ». Un seul popup pour tout l'échange plutôt qu'une
+  /// boîte par étape : le cycliste voit en un coup d'œil où en est l'appli, et sait
+  /// si le moteur a mal compris avant même de confirmer.
   ///
-  /// Un silence ne vaut pas refus tant que la boîte est ouverte (le cycliste
-  /// arrêté peut taper) ; elle se referme seule après [_confirmTimeout], par un
-  /// refus — rien ne démarre sans un oui explicite.
+  /// Le texte est celui du moteur, mot après mot (`VoiceDestination.heard`) — c'est
+  /// aussi ce qui explique un « Je n'ai rien compris » : on voit ce qui a été capté.
+  final _voiceTitle = ValueNotifier<String>('');
+
+  /// Le lieu proposé, tant qu'on attend le « oui » ; `null` hors confirmation.
+  /// Non nul = le bouton « Y aller » est affiché.
+  final _voiceChoice = ValueNotifier<String?>(null);
+
+  /// La réponse attendue à la confirmation : « oui » dit **ou** tap sur « Y aller »,
+  /// le premier qui arrive. Un « oui » seul est un mot très court que le moteur
+  /// hors ligne ne remonte pas toujours (mesuré : `error_speech_timeout` sur une
+  /// réponse prononcée) ; sans le bouton, il enterrerait la destination.
+  Completer<bool>? _voiceAnswer;
+
+  /// « Annuler » appuyé : les étapes suivantes de l'échange s'arrêtent en silence.
+  bool _voiceAborted = false;
+  bool _voicePopupOpen = false;
+
+  /// Au bout de ce délai sans réponse, la confirmation vaut refus — rien ne
+  /// démarre sans un oui explicite.
   static const _confirmTimeout = Duration(seconds: 25);
 
-  Future<bool> _confirmDestination(String name) async {
-    final answer = Completer<bool>();
-    var dialogOpen = true;
-    unawaited(showDialog<bool>(
+  void _openVoicePopup() {
+    _voicePopupOpen = true;
+    unawaited(showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(name),
-        content: const Text('Lancer la navigation ?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
+      // Ni tap à côté ni retour : seul « Annuler » ferme, sinon l'échange continuerait
+      // en tâche de fond derrière un écran qui n'en dit plus rien.
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          icon: const Icon(Icons.mic),
+          title: ValueListenableBuilder<String>(
+            valueListenable: _voiceTitle,
+            builder: (_, title, __) => Text(title, textAlign: TextAlign.center),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Y aller'),
+          content: ValueListenableBuilder<String>(
+            valueListenable: _voice.heard,
+            builder: (_, heard, __) => ValueListenableBuilder<String?>(
+              valueListenable: _voiceChoice,
+              builder: (_, choice, __) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (choice != null) ...[
+                    Text(choice,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 12),
+                  ],
+                  // L'espace réservé garde la hauteur du popup stable : sans lui
+                  // il se redimensionnerait à chaque mot compris.
+                  Text(
+                    heard.isEmpty ? '…' : '« $heard »',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ],
+              ),
+            ),
           ),
-        ],
+          actions: [
+            TextButton(onPressed: _abortVoice, child: const Text('Annuler')),
+            ValueListenableBuilder<String?>(
+              valueListenable: _voiceChoice,
+              builder: (_, choice, __) => choice == null
+                  ? const SizedBox.shrink()
+                  : FilledButton(
+                      onPressed: () {
+                        if (_voiceAnswer case final a? when !a.isCompleted) {
+                          a.complete(true);
+                        }
+                      },
+                      child: const Text('Y aller'),
+                    ),
+            ),
+          ],
+        ),
       ),
-    ).then((tapped) {
-      dialogOpen = false;
-      // Fermée sans choix (retour, tap à côté) : un refus.
-      if (!answer.isCompleted) answer.complete(tapped == true);
-    }));
+    ).whenComplete(() => _voicePopupOpen = false));
+  }
 
+  void _closeVoicePopup() {
+    if (_voicePopupOpen && mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+    _voicePopupOpen = false;
+  }
+
+  /// « Annuler » : coupe micro et voix, refuse la confirmation en cours, et
+  /// l'échange se termine sans rien dire de plus.
+  void _abortVoice() {
+    _voiceAborted = true;
+    if (_voiceAnswer case final a? when !a.isCompleted) a.complete(false);
+    unawaited(_voice.abort());
+  }
+
+  /// Affiche [text] dans le popup et le dit à voix haute.
+  Future<void> _voiceSay(String text, {String? title}) {
+    _voiceTitle.value = title ?? text;
+    return _voice.speak(text);
+  }
+
+  /// La confirmation : « oui » à voix haute ou tap sur « Y aller ».
+  Future<bool> _confirmDestination(String spoken) async {
+    final answer = _voiceAnswer = Completer<bool>();
     unawaited(_voice.listen(maxLength: const Duration(seconds: 8)).then((heard) {
       final yesNo = heard == null ? null : parseYesNo(heard);
-      // Rien d'exploitable : la boîte reste, le bouton prend le relais.
+      // Rien d'exploitable : le popup reste, le bouton prend le relais.
       if (yesNo != null && !answer.isCompleted) answer.complete(yesNo);
     }));
-
     final result = await answer.future.timeout(_confirmTimeout, onTimeout: () => false);
-    // La voix a répondu avant le tap : on referme la boîte, sans toucher à une
-    // route qui ne serait plus la nôtre si elle s'est déjà fermée.
-    if (dialogOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
+    _voiceChoice.value = null;
+    _voiceAnswer = null;
+    // La voix a répondu avant le tap : on coupe l'écoute encore ouverte, et on
+    // attend que ce soit fait — sans quoi l'arrêt de la synthèse couperait la
+    // phrase qui suit (« C'est parti »).
+    await _voice.abort();
     return result;
   }
 
@@ -1689,21 +1767,29 @@ class _RideShellPageState extends State<RideShellPage>
   /// pays, et c'est la confirmation qui rend l'erreur bénigne.
   ///
   /// Chaque abandon (rien entendu, lieu introuvable, « non ») est dit à voix
-  /// haute : en roulant, on ne regarde pas l'écran pour savoir ce qui s'est passé.
+  /// haute et écrit dans le popup : en roulant, on ne regarde pas l'écran pour
+  /// savoir ce qui s'est passé.
   Future<void> _voiceDestination() async {
     final web = _web;
     if (web == null || _voiceBusy) return;
     _voiceBusy = true;
+    _voiceAborted = false;
+    _voiceChoice.value = null;
+    _openVoicePopup();
+    bool stop() => !mounted || _voiceAborted;
     try {
-      await _voice.speak('Où allons-nous ?');
+      await _voiceSay('Où allons-nous ?');
+      if (stop()) return;
+      _voiceTitle.value = 'Je vous écoute…';
       final heard = await _voice.listen();
-      if (!mounted) return;
+      if (stop()) return;
       final query = heard == null ? null : parseDestination(heard);
       if (query == null) {
-        await _voice.speak('Je n\'ai rien compris.');
+        await _voiceSay('Je n\'ai rien compris.');
         return;
       }
 
+      _voiceTitle.value = 'Recherche…';
       final pending = _voicePlace = Completer<Map<dynamic, dynamic>>();
       await web.voiceFindPlace(query);
       // Borné : un site plus ancien que la commande ne répond jamais.
@@ -1711,15 +1797,15 @@ class _RideShellPageState extends State<RideShellPage>
         const Duration(seconds: 15),
         onTimeout: () => const {'found': false, 'timeout': true},
       );
-      if (!mounted) return;
+      if (stop()) return;
       if (place['timeout'] == true) {
         // La page n'a jamais répondu : le plus probable est un site plus ancien
         // que la commande (voir companionBridge.ts, `voiceFindPlace`).
-        await _voice.speak('Le site ne répond pas à la recherche vocale.');
+        await _voiceSay('Le site ne répond pas à la recherche vocale.');
         return;
       }
       if (place['found'] != true) {
-        await _voice.speak('Je n\'ai pas trouvé $query.');
+        await _voiceSay('Je n\'ai pas trouvé $query.');
         return;
       }
 
@@ -1727,22 +1813,27 @@ class _RideShellPageState extends State<RideShellPage>
       // `spoken` : « Boulangerie X, à 850 mètres » pour un POI le plus proche ;
       // absente (lieu cherché par nom), on lit le nom seul.
       final spoken = '${place['spoken'] ?? name}';
+      _voiceTitle.value = 'On y va ?';
+      _voiceChoice.value = spoken;
       await _voice.speak('$spoken. On y va ?');
-      if (!mounted) return;
-      if (!await _confirmDestination(name)) {
-        await _voice.speak('D\'accord, j\'annule.');
+      if (stop()) return;
+      if (!await _confirmDestination(spoken)) {
+        if (!_voiceAborted && mounted) await _voiceSay('D\'accord, j\'annule.');
         return;
       }
-      if (!mounted) return;
+      if (stop()) return;
 
       final lat = (place['lat'] as num).toDouble();
       final lng = (place['lng'] as num).toDouble();
       await web.voiceNavigateTo(name, lat, lng);
       if (_mapPage case final page?) _goToPage(page);
-      await _voice.speak('C\'est parti.');
+      await _voiceSay('C\'est parti.');
     } finally {
       _voicePlace = null;
+      _voiceAnswer = null;
+      _voiceChoice.value = null;
       _voiceBusy = false;
+      _closeVoicePopup();
     }
   }
 
@@ -2430,6 +2521,8 @@ class _RideShellPageState extends State<RideShellPage>
     WidgetsBinding.instance.removeObserver(this);
     widget.dataSaver.removeListener(_onDataSaverChanged);
     unawaited(_voice.dispose());
+    _voiceTitle.dispose();
+    _voiceChoice.dispose();
     _tick?.cancel();
     _buttonTick?.cancel();
     _remoteKeyTick?.cancel();
