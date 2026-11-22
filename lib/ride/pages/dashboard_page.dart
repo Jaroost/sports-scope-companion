@@ -87,6 +87,7 @@ class DashboardPage extends StatelessWidget {
     this.mapStyle,
     this.onCalibratePower,
     this.onNearbyPois,
+    this.onVoiceDestination,
     this.dataSaver,
     this.onToggleDataSaver,
     this.debugClimbActive = false,
@@ -195,6 +196,10 @@ class DashboardPage extends StatelessWidget {
   /// la page web, masqué dans l'appli. Nulle dans un profil sans carte : sans
   /// page de navigation, il n'y a ni POI ni filtre à piloter.
   final VoidCallback? onNearbyPois;
+
+  /// « Aller à… » à la voix : dicter un lieu, le confirmer, lancer la navigation.
+  /// Nulle dans un profil sans carte, comme [onNearbyPois].
+  final VoidCallback? onVoiceDestination;
 
   /// L'économie de données — voir `DataSaverStore`. Nul avant que la coquille
   /// ait un magasin à transmettre (ne devrait pas arriver en pratique, la
@@ -844,6 +849,15 @@ class DashboardPage extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.map_outlined),
                 title: Text('Fond de carte'),
+              ),
+            ),
+          if (onVoiceDestination case final listen?)
+            PopupMenuItem(
+              value: listen,
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.mic_none),
+                title: Text('Aller à… (voix)'),
               ),
             ),
           if (onNearbyPois case final openPois?)

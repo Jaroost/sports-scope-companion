@@ -71,6 +71,9 @@ dependencies:
   flutter_map: ^8.3.1
   latlong2: ^0.10.1
   flutter_tts: ^4.2.5
+  # Destination dictée (« itinéraire vers X ») : le SpeechRecognizer d'Android,
+  # en ligne par défaut. Voir lib/ride/voice_destination.dart.
+  speech_to_text: ^7.0.0
 
 dev_dependencies:
   flutter_test:

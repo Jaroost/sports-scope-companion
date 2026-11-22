@@ -30,6 +30,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- Destination dictée (« itinéraire vers X ») : le micro n'est ouvert que
+         sur geste explicite, depuis le menu ⋮ — voir lib/ride/voice_destination.dart. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Enregistrement d'une sortie : la localisation tourne dans un service au
          premier plan (geolocator), sans quoi Android gèlerait le processus dès
          l'écran éteint — une sortie de trois heures se réduirait à ses premières
@@ -143,6 +147,11 @@
              de synthèse vocale installés et la voix reste muette. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
+        <!-- speech_to_text : sans cette déclaration, Android 11+ cache le service
+             de reconnaissance vocale et l'initialisation échoue. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

@@ -75,6 +75,7 @@ import 'widgets/button_set_toast.dart';
 import 'widgets/lap_started_toast.dart';
 import 'widgets/map_edge_handle.dart';
 import 'widgets/map_swipe_zone.dart';
+import 'voice_destination.dart';
 import 'widgets/nearby_pois_sheet.dart';
 import 'widgets/notch_band.dart';
 import 'widgets/radar_frame.dart';
@@ -219,6 +220,12 @@ class _RideShellPageState extends State<RideShellPage>
   /// Le contrôleur de la page web. **Nul quand le profil n'a pas de carte** :
   /// tout ce qui en dépend est alors conditionné, et le pont n'existe pas.
   NavigationWebController? _web;
+
+  /// Destination dictée (menu ⋮ → « Aller à… ») : le micro, la voix, et la
+  /// réponse de la page en attente (`voice_place`). Un seul échange à la fois.
+  final _voice = VoiceDestination();
+  Completer<Map<dynamic, dynamic>>? _voicePlace;
+  bool _voiceBusy = false;
 
   final _screen = ScreenDimmer();
   final _screenPolicy = ScreenPolicy();
@@ -1627,6 +1634,118 @@ class _RideShellPageState extends State<RideShellPage>
     _openTarget(const NavigationTarget.free());
   }
 
+  /// La confirmation d'une destination dictée : un « oui » à voix haute **ou** un
+  /// tap sur « Y aller », le premier qui arrive. Un « oui » seul est un mot très
+  /// court que le moteur de reconnaissance hors ligne ne remonte pas toujours
+  /// (mesuré : `error_speech_timeout` sur une réponse prononcée) ; sans le
+  /// bouton, une réponse non reconnue enterrait la destination.
+  ///
+  /// Un silence ne vaut pas refus tant que la boîte est ouverte (le cycliste
+  /// arrêté peut taper) ; elle se referme seule après [_confirmTimeout], par un
+  /// refus — rien ne démarre sans un oui explicite.
+  static const _confirmTimeout = Duration(seconds: 25);
+
+  Future<bool> _confirmDestination(String name) async {
+    final answer = Completer<bool>();
+    var dialogOpen = true;
+    unawaited(showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(name),
+        content: const Text('Lancer la navigation ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Y aller'),
+          ),
+        ],
+      ),
+    ).then((tapped) {
+      dialogOpen = false;
+      // Fermée sans choix (retour, tap à côté) : un refus.
+      if (!answer.isCompleted) answer.complete(tapped == true);
+    }));
+
+    unawaited(_voice.listen(maxLength: const Duration(seconds: 8)).then((heard) {
+      final yesNo = heard == null ? null : parseYesNo(heard);
+      // Rien d'exploitable : la boîte reste, le bouton prend le relais.
+      if (yesNo != null && !answer.isCompleted) answer.complete(yesNo);
+    }));
+
+    final result = await answer.future.timeout(_confirmTimeout, onTimeout: () => false);
+    // La voix a répondu avant le tap : on referme la boîte, sans toucher à une
+    // route qui ne serait plus la nôtre si elle s'est déjà fermée.
+    if (dialogOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
+    return result;
+  }
+
+  /// « Aller à… » à la voix : on demande le lieu, la page le cherche, on lit le
+  /// résultat et on ne part qu'après un « oui ». Jamais de lancement sur la seule
+  /// transcription : un nom mal entendu enverrait le cycliste à l'autre bout du
+  /// pays, et c'est la confirmation qui rend l'erreur bénigne.
+  ///
+  /// Chaque abandon (rien entendu, lieu introuvable, « non ») est dit à voix
+  /// haute : en roulant, on ne regarde pas l'écran pour savoir ce qui s'est passé.
+  Future<void> _voiceDestination() async {
+    final web = _web;
+    if (web == null || _voiceBusy) return;
+    _voiceBusy = true;
+    try {
+      await _voice.speak('Où allons-nous ?');
+      final heard = await _voice.listen();
+      if (!mounted) return;
+      final query = heard == null ? null : parseDestination(heard);
+      if (query == null) {
+        await _voice.speak('Je n\'ai rien compris.');
+        return;
+      }
+
+      final pending = _voicePlace = Completer<Map<dynamic, dynamic>>();
+      await web.voiceFindPlace(query);
+      // Borné : un site plus ancien que la commande ne répond jamais.
+      final place = await pending.future.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => const {'found': false, 'timeout': true},
+      );
+      if (!mounted) return;
+      if (place['timeout'] == true) {
+        // La page n'a jamais répondu : le plus probable est un site plus ancien
+        // que la commande (voir companionBridge.ts, `voiceFindPlace`).
+        await _voice.speak('Le site ne répond pas à la recherche vocale.');
+        return;
+      }
+      if (place['found'] != true) {
+        await _voice.speak('Je n\'ai pas trouvé $query.');
+        return;
+      }
+
+      final name = '${place['name']}';
+      // `spoken` : « Boulangerie X, à 850 mètres » pour un POI le plus proche ;
+      // absente (lieu cherché par nom), on lit le nom seul.
+      final spoken = '${place['spoken'] ?? name}';
+      await _voice.speak('$spoken. On y va ?');
+      if (!mounted) return;
+      if (!await _confirmDestination(name)) {
+        await _voice.speak('D\'accord, j\'annule.');
+        return;
+      }
+      if (!mounted) return;
+
+      final lat = (place['lat'] as num).toDouble();
+      final lng = (place['lng'] as num).toDouble();
+      await web.voiceNavigateTo(name, lat, lng);
+      if (_mapPage case final page?) _goToPage(page);
+      await _voice.speak('C\'est parti.');
+    } finally {
+      _voicePlace = null;
+      _voiceBusy = false;
+    }
+  }
+
   /// La feuille « POI à proximité » : les cases de catégories (elles pilotent la
   /// carte via `setPoiFilter`) et la liste des POI visibles, triés et fléchés
   /// depuis la position courante. Le pendant natif du panneau POI de la page
@@ -2261,6 +2380,10 @@ class _RideShellPageState extends State<RideShellPage>
         _routeClimbs.accept(message);
       case 'route_profile':
         _routeProfile.accept(message);
+      case 'voice_place':
+        if (_voicePlace case final pending? when !pending.isCompleted) {
+          pending.complete(message);
+        }
       case 'pois':
         _nearbyPois.accept(message);
       case 'resupply':
@@ -2306,6 +2429,7 @@ class _RideShellPageState extends State<RideShellPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.dataSaver.removeListener(_onDataSaverChanged);
+    unawaited(_voice.dispose());
     _tick?.cancel();
     _buttonTick?.cancel();
     _remoteKeyTick?.cancel();
@@ -3007,6 +3131,7 @@ class _RideShellPageState extends State<RideShellPage>
           powerCalibrationAvailable(widget.hub) ? _calibratePower : null,
       // Sans carte, il n'y a ni POI ni filtre à piloter.
       onNearbyPois: _preset.hasMap ? _showNearbyPois : null,
+      onVoiceDestination: _preset.hasMap ? _voiceDestination : null,
       // Sans rapport avec la carte, contrairement aux commandes ci-dessus :
       // l'économie de données coupe aussi la météo et les catalogues, utiles
       // même sur un profil sans carte.

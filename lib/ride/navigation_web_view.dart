@@ -365,6 +365,32 @@ class NavigationWebController {
     }
   }
 
+  /// Destination dictée, temps 1 : la page cherche [query] et répond par un
+  /// message `voice_place` (`found`, `name`, `label`, `lat`, `lng`). `?.` sur
+  /// l'objet ET la méthode ; un site plus ancien ne répond pas, c'est à
+  /// l'appelant de borner l'attente.
+  Future<void> voiceFindPlace(String query) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.voiceFindPlace?.(${jsonEncode(query)}));',
+      );
+    } catch (e) {
+      debugPrint('[web] recherche vocale ignorée : $e');
+    }
+  }
+
+  /// Destination dictée, temps 2 : le cycliste a confirmé, la page calcule le
+  /// trajet depuis la position GPS et le suit.
+  Future<void> voiceNavigateTo(String name, double lat, double lng) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.voiceNavigateTo?.(${jsonEncode(name)}, $lat, $lng));',
+      );
+    } catch (e) {
+      debugPrint('[web] navigation vocale ignorée : $e');
+    }
+  }
+
   /// Exécute un pas de caméra (zoom, déplacement, recentrage) — télécommande,
   /// Di2 et cases des bandes. Transitoire : jamais rejoué au rechargement de la
   /// page, un pas perdu n'a pas à être refait. `?.` sur l'objet ET la méthode,
