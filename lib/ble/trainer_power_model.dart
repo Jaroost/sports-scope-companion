@@ -101,6 +101,14 @@ class TrainerPowerModel {
     return low + (high - low) * t;
   }
 
+  /// L'exposant `b` de la courbe d'un niveau relevé, `null` si ce niveau n'a
+  /// jamais été relevé. Sert à l'écran de calibration, qui montre la loi
+  /// retenue plutôt que de laisser croire à une mesure.
+  double? exponentFor(int level) {
+    final i = _levels.indexOf(level);
+    return i < 0 ? null : _curves[i].b;
+  }
+
   static double clampExponent(double b) =>
       b.clamp(_minExponent, _maxExponent).toDouble();
 }

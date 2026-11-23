@@ -6,6 +6,7 @@ import '../ble/sensor_hub.dart';
 import '../ble/trainer_calibration_store.dart';
 import '../ble/trainer_learning.dart';
 import '../ble/trainer_power_model.dart';
+import 'trainer_power_chart.dart';
 
 /// Corriger la puissance d'un vélo d'appartement imprécis.
 ///
@@ -373,6 +374,30 @@ class _TrainerCalibrationPageState extends State<TrainerCalibrationPage> {
                         ),
                       )
                     : const SizedBox.shrink(),
+              ),
+              const Divider(height: 32),
+              Text(
+                'Puissance attendue selon la cadence',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Une courbe par niveau relevé, les points sont vos relevés. '
+                'Le cercle est la mesure en direct, posée sur la courbe de '
+                'son niveau : c’est la puissance que l’appli affichera.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  hub.latestResistance,
+                  hub.latestCadence,
+                ]),
+                builder: (context, _) => TrainerPowerChart(
+                  points: points,
+                  currentLevel: _level,
+                  currentCadence: hub.latestCadence.value?.toDouble(),
+                ),
               ),
               const Divider(height: 32),
               Text(
