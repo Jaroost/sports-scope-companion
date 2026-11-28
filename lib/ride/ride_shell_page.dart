@@ -76,6 +76,7 @@ import 'widgets/button_set_toast.dart';
 import 'widgets/lap_started_toast.dart';
 import 'widgets/map_edge_handle.dart';
 import 'widgets/map_swipe_zone.dart';
+import 'voice_command.dart';
 import 'voice_destination.dart';
 import 'widgets/nearby_pois_sheet.dart';
 import 'widgets/notch_band.dart';
@@ -1793,73 +1794,43 @@ class _RideShellPageState extends State<RideShellPage>
     return result;
   }
 
-  /// « Aller à… » à la voix : on demande le lieu, la page le cherche, on lit le
-  /// résultat et on ne part qu'après un « oui ». Jamais de lancement sur la seule
-  /// transcription : un nom mal entendu enverrait le cycliste à l'autre bout du
-  /// pays, et c'est la confirmation qui rend l'erreur bénigne.
-  ///
-  /// Chaque abandon (rien entendu, lieu introuvable, « non ») est dit à voix
-  /// haute et écrit dans le popup : en roulant, on ne regarde pas l'écran pour
-  /// savoir ce qui s'est passé.
+  /// « Aller à… » à la voix, depuis le menu ⋮ : on demande le lieu, puis
+  /// [_voiceNavigate]. La réponse nue (« Annecy ») y vaut destination, la
+  /// question ayant été posée.
   Future<void> _voiceDestination() async {
-    final web = _web;
-    if (web == null || _voiceBusy) return;
-    _voiceBusy = true;
-    _voiceAborted = false;
-    _voiceChoice.value = null;
-    _openVoicePopup();
-    bool stop() => !mounted || _voiceAborted;
-    try {
+    if (_web == null || _voiceBusy) return;
+    await _voiceExchange(() async {
       await _voiceSay('Où allons-nous ?');
-      if (stop()) return;
+      if (_voiceStopped) return;
       _voiceTitle.value = 'Je vous écoute…';
       final heard = await _voice.listen();
-      if (stop()) return;
+      if (_voiceStopped) return;
       final query = heard == null ? null : parseDestination(heard);
       if (query == null) {
         await _voiceSay('Je n\'ai rien compris.');
         return;
       }
+      await _voiceNavigate(query);
+    });
+  }
 
-      _voiceTitle.value = 'Recherche…';
-      final pending = _voicePlace = Completer<Map<dynamic, dynamic>>();
-      await web.voiceFindPlace(query);
-      // Borné : un site plus ancien que la commande ne répond jamais.
-      final place = await pending.future.timeout(
-        const Duration(seconds: 15),
-        onTimeout: () => const {'found': false, 'timeout': true},
-      );
-      if (stop()) return;
-      if (place['timeout'] == true) {
-        // La page n'a jamais répondu : le plus probable est un site plus ancien
-        // que la commande (voir companionBridge.ts, `voiceFindPlace`).
-        await _voiceSay('Le site ne répond pas à la recherche vocale.');
-        return;
-      }
-      if (place['found'] != true) {
-        await _voiceSay('Je n\'ai pas trouvé $query.');
-        return;
-      }
+  bool get _voiceStopped => !mounted || _voiceAborted;
 
-      final name = '${place['name']}';
-      // `spoken` : « Boulangerie X, à 850 mètres » pour un POI le plus proche ;
-      // absente (lieu cherché par nom), on lit le nom seul.
-      final spoken = '${place['spoken'] ?? name}';
-      _voiceTitle.value = 'On y va ?';
-      _voiceChoice.value = spoken;
-      await _voice.speak('$spoken. On y va ?');
-      if (stop()) return;
-      if (!await _confirmDestination(spoken)) {
-        if (!_voiceAborted && mounted) await _voiceSay('D\'accord, j\'annule.');
-        return;
-      }
-      if (stop()) return;
-
-      final lat = (place['lat'] as num).toDouble();
-      final lng = (place['lng'] as num).toDouble();
-      await web.voiceNavigateTo(name, lat, lng);
-      if (_mapPage case final page?) _goToPage(page);
-      await _voiceSay('C\'est parti.');
+  /// Un échange vocal complet, popup ouvert du début à la fin : un seul à la
+  /// fois ([_voiceBusy]), refermé quoi qu'il arrive.
+  ///
+  /// Sort d'abord de veille : le popup montre ce qui a été compris et porte
+  /// « Y aller », il doit se voir. Même lecture de l'état que la touche
+  /// `toggle_sleep` (`_screenPolicy.dimmed`, ce que le cycliste voit vraiment).
+  /// « Mets en veille » dit ensuite y renvoie de lui-même.
+  Future<void> _voiceExchange(Future<void> Function() body) async {
+    if (_screenPolicy.dimmed) unawaited(_web?.requestWake());
+    _voiceBusy = true;
+    _voiceAborted = false;
+    _voiceChoice.value = null;
+    _openVoicePopup();
+    try {
+      await body();
     } finally {
       _voicePlace = null;
       _voiceAnswer = null;
@@ -1867,6 +1838,129 @@ class _RideShellPageState extends State<RideShellPage>
       _voiceBusy = false;
       _closeVoicePopup();
     }
+  }
+
+  /// Le lieu dit : la page le cherche, on lit le résultat et on ne part
+  /// qu'après un « oui ». Jamais de lancement sur la seule transcription : un
+  /// nom mal entendu enverrait le cycliste à l'autre bout du pays, et c'est la
+  /// confirmation qui rend l'erreur bénigne.
+  ///
+  /// Chaque abandon (lieu introuvable, « non ») est dit à voix haute et écrit
+  /// dans le popup : en roulant, on ne regarde pas l'écran pour savoir ce qui
+  /// s'est passé.
+  Future<void> _voiceNavigate(String query) async {
+    final web = _web;
+    if (web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    _voiceTitle.value = 'Recherche…';
+    final pending = _voicePlace = Completer<Map<dynamic, dynamic>>();
+    await web.voiceFindPlace(query);
+    // Borné : un site plus ancien que la commande ne répond jamais.
+    final place = await pending.future.timeout(
+      const Duration(seconds: 15),
+      onTimeout: () => const {'found': false, 'timeout': true},
+    );
+    if (_voiceStopped) return;
+    if (place['timeout'] == true) {
+      // La page n'a jamais répondu : le plus probable est un site plus ancien
+      // que la commande (voir companionBridge.ts, `voiceFindPlace`).
+      await _voiceSay('Le site ne répond pas à la recherche vocale.');
+      return;
+    }
+    if (place['found'] != true) {
+      await _voiceSay('Je n\'ai pas trouvé $query.');
+      return;
+    }
+
+    final name = '${place['name']}';
+    // `spoken` : « Boulangerie X, à 850 mètres » pour un POI le plus proche ;
+    // absente (lieu cherché par nom), on lit le nom seul.
+    final spoken = '${place['spoken'] ?? name}';
+    _voiceTitle.value = 'On y va ?';
+    _voiceChoice.value = spoken;
+    await _voice.speak('$spoken. On y va ?');
+    if (_voiceStopped) return;
+    if (!await _confirmDestination(spoken)) {
+      if (!_voiceAborted && mounted) await _voiceSay('D\'accord, j\'annule.');
+      return;
+    }
+    if (_voiceStopped) return;
+
+    final lat = (place['lat'] as num).toDouble();
+    final lng = (place['lng'] as num).toDouble();
+    await web.voiceNavigateTo(name, lat, lng);
+    if (_mapPage case final page?) _goToPage(page);
+    await _voiceSay('C\'est parti.');
+  }
+
+  /// La touche ou la case `voice_command` : une phrase libre, réduite à une
+  /// commande ([parseVoiceCommand]). Un second appui pendant l'échange
+  /// l'annule — en roulant, c'est plus simple que de viser « Annuler ».
+  ///
+  /// Les commandes immédiates (page, veille, tour) referment le popup *avant*
+  /// d'agir : il est modal, une page changée dessous ne se verrait pas, et la
+  /// veille se poserait sous lui. L'accusé est dit ensuite, sans popup.
+  Future<void> _voiceCommand() async {
+    if (_voiceBusy) {
+      _abortVoice();
+      return;
+    }
+    final pages = [..._ridePages, ..._menuPages];
+    final titles = [for (final page in pages) page.title];
+    void Function()? act;
+    String? ack;
+    await _voiceExchange(() async {
+      _voiceTitle.value = 'Je vous écoute…';
+      // Un mot plutôt qu'une question : on sait déjà pourquoi on a appuyé,
+      // et chaque seconde de voix retarde l'ouverture du micro.
+      await _voice.speak('Oui ?');
+      if (_voiceStopped) return;
+      final heard = await _voice.listen();
+      if (_voiceStopped) return;
+      final command = heard == null ? null : parseVoiceCommand(heard, pageTitles: titles);
+      switch (command) {
+        case null:
+          await _voiceSay(heard == null ? 'Je n\'ai rien entendu.' : 'Je n\'ai pas compris.');
+        case NavigateVoiceCommand(:final query):
+          await _voiceNavigate(query);
+        case ShowPageVoiceCommand(:final pageName):
+          final index = matchPageTitle(pageName, titles) ??
+              // « Affiche la carte » sans page titrée « Carte » : la page qui
+              // la porte.
+              (normalizeSpoken(pageName) == 'carte' ? _mapPage : null);
+          if (index == null) {
+            await _voiceSay('Pas de page $pageName.');
+            return;
+          }
+          final ride = _ridePages.length;
+          act = index < ride ? () => _goToPage(index) : () => _setMenuPage(index - ride);
+          final title = pages[index].title.trim();
+          ack = title.isEmpty ? null : title;
+        case NextPageVoiceCommand():
+          act = () => _stepPage(1);
+        case PreviousPageVoiceCommand():
+          act = () => _stepPage(-1);
+        case SleepVoiceCommand():
+          if (_web == null) {
+            await _voiceSay('Pas de carte à mettre en veille.');
+            return;
+          }
+          act = _sleep;
+        case StartLapVoiceCommand():
+          // Même garde que la touche `start_lap`.
+          if (!widget.recorder.isActive) {
+            await _voiceSay('Aucun enregistrement en cours.');
+            return;
+          }
+          act = () => widget.recorder.markLap('default');
+          ack = 'Nouveau tour.';
+      }
+    });
+    if (!mounted || act == null) return;
+    act!();
+    if (ack case final text?) await _voice.speak(text);
   }
 
   /// La feuille « POI à proximité » : les cases de catégories (elles pilotent la
@@ -2348,6 +2442,8 @@ class _RideShellPageState extends State<RideShellPage>
         unawaited(MediaControl.run(command));
       case ToggleTorchAction():
         unawaited(TorchControl.toggle());
+      case VoiceCommandAction():
+        unawaited(_voiceCommand());
       case TogglePauseAction():
         // Même garde que `StartLapAction` : hors enregistrement, rien à
         // suspendre ou reprendre.
@@ -2856,6 +2952,7 @@ class _RideShellPageState extends State<RideShellPage>
                 onMapCommand: _preset.hasMap ? _mapCommand : null,
                 currentButtonSet: _currentButtonSet,
                 onNextButtonSet: _preset.effectiveButtonSets.length > 1 ? _nextButtonSet : null,
+                onVoiceCommand: _voiceCommand,
                 // Sans rapport avec la carte, même raison que
                 // `DashboardPage.onStartWorkout` plus bas : un programme se
                 // démarre aussi bien sur home-trainer.
@@ -2923,6 +3020,7 @@ class _RideShellPageState extends State<RideShellPage>
                 onMapCommand: _preset.hasMap ? _mapCommand : null,
                 currentButtonSet: _currentButtonSet,
                 onNextButtonSet: _preset.effectiveButtonSets.length > 1 ? _nextButtonSet : null,
+                onVoiceCommand: _voiceCommand,
                 onChooseWorkout: _chooseWorkout,
                 onLeaveRide: _leaveRide,
                 onChooseRoute: _preset.hasMap ? _chooseRoute : null,

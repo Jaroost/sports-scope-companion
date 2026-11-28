@@ -14,6 +14,7 @@ import '../blocks/button_set_block.dart';
 import '../blocks/leave_ride_block.dart';
 import '../blocks/map_command_block.dart';
 import '../blocks/torch_block.dart';
+import '../blocks/voice_command_block.dart';
 import '../blocks/media_command_block.dart';
 import '../blocks/radar_block.dart';
 import '../blocks/route_block.dart';
@@ -53,6 +54,7 @@ class NotchBand extends StatefulWidget {
     this.onMapCommand,
     this.currentButtonSet,
     this.onNextButtonSet,
+    this.onVoiceCommand,
     this.onChooseWorkout,
     this.onLeaveRide,
     this.onChooseRoute,
@@ -86,6 +88,10 @@ class NotchBand extends StatefulWidget {
   /// avec un seul set ; sans [currentButtonSet], la case reste vide.
   final ValueListenable<ButtonSet>? currentButtonSet;
   final VoidCallback? onNextButtonSet;
+
+  /// Ouvre le micro pour une commande dite, sur un tap de la case
+  /// `voice_command` — voir [VoiceCommandControl].
+  final VoidCallback? onVoiceCommand;
 
   /// Ouvre le choix de programme d'entraînement, sur un tap d'un côté réglé
   /// sur `toggle_workout` — voir [ToggleWorkoutControl]. Toujours
@@ -324,6 +330,8 @@ class _NotchBandState extends State<NotchBand> {
         BandAction.togglePause =>
           TogglePauseControl(recorder: widget.recorder, compact: true, color: color),
         BandAction.toggleTorch => TorchCommandControl(color: color),
+        BandAction.voiceCommand =>
+          VoiceCommandControl(onPressed: widget.onVoiceCommand, color: color),
         BandAction.nextButtonSet => widget.currentButtonSet == null
             ? const SizedBox.shrink()
             : ButtonSetControl(

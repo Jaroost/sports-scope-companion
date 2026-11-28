@@ -1104,6 +1104,7 @@ sealed class BandSlot {
     if (raw == 'toggle_pause') return const BandActionSlot(BandAction.togglePause);
     if (raw == 'next_button_set') return const BandActionSlot(BandAction.nextButtonSet);
     if (raw == 'toggle_torch') return const BandActionSlot(BandAction.toggleTorch);
+    if (raw == 'voice_command') return const BandActionSlot(BandAction.voiceCommand);
     final mapCommand = MapCommand.parse(raw);
     if (mapCommand != null) return BandMapSlot(mapCommand);
     final mediaCommand = MediaCommand.parse(raw);
@@ -1343,7 +1344,9 @@ class BandMetricSlot extends BandSlot {
 /// termine au retour depuis l'écran des capteurs.
 /// `toggleTorch` allume ou éteint la lampe torche du téléphone
 /// ([TorchCommandControl], `ride/blocks/torch_block.dart`).
-enum BandAction { sleep, toggleWorkout, leaveRide, route, togglePause, nextButtonSet, toggleTorch }
+/// `voiceCommand` ouvre le micro pour une commande dite — même geste que
+/// [VoiceCommandAction] sur une touche ([VoiceCommandControl]).
+enum BandAction { sleep, toggleWorkout, leaveRide, route, togglePause, nextButtonSet, toggleTorch, voiceCommand }
 
 /// Un pas sur la carte : zoom, déplacement ou recentrage. Partagé entre les
 /// cases de bandeau/encoche ([BandMapSlot]) et les boutons physiques
@@ -2097,6 +2100,7 @@ sealed class ButtonAction {
       'toggle_pause' => const TogglePauseAction(),
       'next_button_set' => const NextButtonSetAction(),
       'toggle_torch' => const ToggleTorchAction(),
+      'voice_command' => const VoiceCommandAction(),
       _ => null,
     };
   }
@@ -2170,6 +2174,14 @@ class TogglePauseAction extends ButtonAction {
 /// Allume ou éteint la lampe torche du téléphone (`TorchControl`).
 class ToggleTorchAction extends ButtonAction {
   const ToggleTorchAction();
+}
+
+/// Ouvre le micro pour une commande dite (`lib/ride/voice_command.dart`) :
+/// naviguer vers un lieu, afficher une page, veille, page suivante ou
+/// précédente, marquer un tour. Un second appui pendant l'échange l'annule —
+/// résolu dans `RideShellPage._voiceCommand`.
+class VoiceCommandAction extends ButtonAction {
+  const VoiceCommandAction();
 }
 
 /// Passe au set de commandes suivant (voir [ButtonSet]), en boucle. Résolu dans

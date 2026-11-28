@@ -12,20 +12,33 @@ import 'package:speech_to_text/speech_to_text.dart';
 String? parseDestination(String heard) {
   var text = heard.trim();
   if (text.isEmpty) return null;
-  // Amorces courantes, de la plus longue à la plus courte — l'alternation d'une
-  // regex prend la première qui colle, pas la plus longue.
-  final lead = RegExp(
-    r"^(?:(?:calcule|trace|donne[- ]moi|fais[- ]moi|lance)\s+(?:un\s+|l['’]\s*)?)?"
-    r"(?:itin[ée]raire|navigation|route|chemin)\s+(?:pour\s+(?:aller\s+)?|vers|jusqu['’]\s*[àa]|[àa])\s+"
-    r"|^(?:navigue|emm[èe]ne[- ]moi|conduis[- ]moi|guide[- ]moi|direction|va|vas|aller|allons|on va)"
-    r"\s+(?:vers|jusqu['’]\s*[àa]|[àa]|en|au|aux|dans)?\s*",
-    caseSensitive: false,
-  );
-  text = text.replaceFirst(lead, '').trim();
+  text = text.replaceFirst(_destinationLead, '').trim();
   // L'article qui suit parfois l'amorce (« vers le col de la Forclaz ») fait
   // partie du nom : on le garde, Nominatim s'en accommode.
   return text.isEmpty ? null : text;
 }
+
+/// Comme [parseDestination], mais l'amorce est **exigée** : `null` si la phrase
+/// ne commence pas par « navigue vers », « itinéraire pour », « va à »… C'est
+/// la lecture d'une commande libre (`parseVoiceCommand`), où rien n'a demandé
+/// un lieu : un mot seul n'y est pas une destination.
+String? parseNavigation(String heard) {
+  final text = heard.trim();
+  final match = _destinationLead.firstMatch(text);
+  if (match == null || match.end == 0) return null;
+  final rest = text.substring(match.end).trim();
+  return rest.isEmpty ? null : rest;
+}
+
+/// Amorces courantes, de la plus longue à la plus courte — l'alternation d'une
+/// regex prend la première qui colle, pas la plus longue.
+final _destinationLead = RegExp(
+  r"^(?:(?:calcule|trace|donne[- ]moi|fais[- ]moi|lance)\s+(?:un\s+|l['’]\s*)?)?"
+  r"(?:itin[ée]raire|navigation|route|chemin)\s+(?:pour\s+(?:aller\s+)?|vers|jusqu['’]\s*[àa]|[àa])\s+"
+  r"|^(?:naviguer|naviguons|navigue|emm[èe]ne[- ]moi|conduis[- ]moi|guide[- ]moi|direction|va|vas|aller|allons|on va)"
+  r"\s+(?:vers|jusqu['’]\s*[àa]|[àa]|en|au|aux|dans)?\s*",
+  caseSensitive: false,
+);
 
 /// « oui » ou « non » dans une réponse libre ; `null` si ni l'un ni l'autre
 /// (bruit, mot sans rapport) — l'appelant traite alors le silence comme un non.

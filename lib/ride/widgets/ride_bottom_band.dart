@@ -12,6 +12,7 @@ import '../blocks/leave_ride_block.dart';
 import '../blocks/map_command_block.dart';
 import '../blocks/media_command_block.dart';
 import '../blocks/torch_block.dart';
+import '../blocks/voice_command_block.dart';
 import '../blocks/radar_block.dart';
 import '../blocks/route_block.dart';
 import '../blocks/sleep_block.dart';
@@ -62,6 +63,7 @@ class RideBottomBand extends StatefulWidget {
     this.onMapCommand,
     this.currentButtonSet,
     this.onNextButtonSet,
+    this.onVoiceCommand,
     this.onChooseWorkout,
     this.onLeaveRide,
     this.onChooseRoute,
@@ -98,6 +100,10 @@ class RideBottomBand extends StatefulWidget {
   /// avec un seul set ; sans [currentButtonSet], la case reste vide.
   final ValueListenable<ButtonSet>? currentButtonSet;
   final VoidCallback? onNextButtonSet;
+
+  /// Ouvre le micro pour une commande dite, sur un tap de la case
+  /// `voice_command` — voir [VoiceCommandControl].
+  final VoidCallback? onVoiceCommand;
 
   /// Calibrer le capteur de puissance, sur un tap des watts ou de leur zone.
   ///
@@ -306,6 +312,10 @@ class _RideBottomBandState extends State<RideBottomBand> {
         BandAction.toggleTorch => Padding(
             padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
             child: TorchCommandControl(color: color),
+          ),
+        BandAction.voiceCommand => Padding(
+            padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
+            child: VoiceCommandControl(onPressed: widget.onVoiceCommand, color: color),
           ),
         BandAction.nextButtonSet => Padding(
             padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
