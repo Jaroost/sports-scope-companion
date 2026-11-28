@@ -70,6 +70,7 @@ import 'workout_policy.dart';
 import 'widgets/battery_alert_page.dart';
 import 'widgets/climb_badge.dart';
 import 'widgets/compass_badge.dart';
+import 'widgets/map_hole.dart';
 import 'widgets/climb_profile_overlay.dart';
 import 'widgets/button_set_toast.dart';
 import 'widgets/lap_started_toast.dart';
@@ -532,10 +533,37 @@ class _RideShellPageState extends State<RideShellPage>
   int? get _mapPage {
     final pages = _ridePages;
     for (var i = 0; i < pages.length; i++) {
-      if (pages[i] is MapPageSpec) return i;
+      if (pages[i].hostsMap) return i;
     }
     return null;
   }
+
+  /// La carte est-elle une case de grille (`MapBlock`) plutôt qu'une page
+  /// entière ? Le WebView est alors recadré sur [_mapHole], et ce qui
+  /// suppose une carte plein cadre — bandes de bord, boussole, zones
+  /// obstruées — se retire ou s'adapte.
+  bool get _mapHosted {
+    final index = _mapPage;
+    return index != null && _ridePages[index] is GridPageSpec;
+  }
+
+  /// La case carte, relative au cadre des pages — qui est aussi celui du
+  /// WebView. `null` tant que la page qui la porte n'a pas été posée une
+  /// première fois ; gardée ensuite même quand le `PageView` démonte cette
+  /// page, pour ne pas redimensionner le WebView à chaque aller-retour.
+  Rect? _mapHole;
+
+  void _onMapHole(Rect hole) {
+    if (!mounted || hole == _mapHole) return;
+    setState(() => _mapHole = hole);
+    // La case n'atteint ni l'encoche ni le bandeau : la page n'a plus de
+    // zone obstruée à contourner.
+    _publishInsets();
+  }
+
+  /// Le cadre du WebView dans la pile : la case carte quand elle est posée et
+  /// mesurée, sinon tout le cadre des pages.
+  Rect? get _webRect => _mapHosted ? _mapHole : null;
 
   /// La carte est-elle sous les yeux ?
   ///
@@ -1458,6 +1486,8 @@ class _RideShellPageState extends State<RideShellPage>
   /// hors carte ? Recalculée à chaque appel plutôt que mise en cache : c'est
   /// la seule façon de suivre ce que [_manuallyHidden] contient déjà.
   bool _canHide(RidePageSpec page) {
+    // La grille qui porte la carte ne se range pas plus que la page carte.
+    if (page.hostsMap) return false;
     final remaining = _ridePages.where((p) => !identical(p, page));
     return remaining.any((p) => p is! MapPageSpec);
   }
@@ -2084,6 +2114,10 @@ class _RideShellPageState extends State<RideShellPage>
   /// juste en dessous.
   Future<void> _publishInsets() async {
     if (!mounted) return;
+    if (_webRect != null) {
+      await _web?.pushInsets(EdgeInsets.zero);
+      return;
+    }
     await _web?.pushInsets(
       webInsetsFor(MediaQuery.viewPaddingOf(context))
           .copyWith(top: NotchBand.heightFor(context)),
@@ -2629,13 +2663,14 @@ class _RideShellPageState extends State<RideShellPage>
           children: [
             // La carte, tout au fond et pour toute la sortie — quand il y en a
             // une.
+            //
+            // Recadrée sur sa case quand elle est posée dans une grille : même
+            // nœud, même clé, seule la géométrie change — le WebView est
+            // redimensionné, jamais remonté.
             if (webView != null)
-              Positioned(
+              _webPositioned(
                 key: const ValueKey('web'),
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: bandHeight,
+                bandHeight: bandHeight,
                 child: webView,
               ),
             // Le glissé d'un doigt sur la carte, qui mène le défilement. Entre
@@ -2644,12 +2679,9 @@ class _RideShellPageState extends State<RideShellPage>
             // et le second doigt — c'est-à-dire ce dont la carte a besoin depuis
             // qu'elle se déplace à deux doigts.
             if (webView != null)
-              Positioned(
+              _webPositioned(
                 key: const ValueKey('glisse-carte'),
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: bandHeight,
+                bandHeight: bandHeight,
                 child: MapSwipeZone(pages: _pages, enabled: _onMap && _hasSeveralPages),
               ),
             // Les pages de données, dans le même cadre, opaques quand elles sont
@@ -2670,9 +2702,15 @@ class _RideShellPageState extends State<RideShellPage>
               right: 0,
               top: 0,
               bottom: bandHeight,
+              // Sur une carte plein écran, la page est vide et c'est la carte
+              // qui prend tout. Sur une grille qui porte la carte, les cases
+              // gardent leurs touches et seules celles du trou passent au
+              // WebView.
               child: IgnorePointer(
-                ignoring: _onMap,
-                child: PageView.builder(
+                ignoring: _onMap && !_mapHosted,
+                child: MapHoleHitThrough(
+                  hole: _onMap && _mapHosted ? _mapHole : null,
+                  child: PageView.builder(
                   controller: _pages,
                   // Une seule page : le catalogue est circulaire, un glissé
                   // « changerait » donc de page pour retomber sur la même et
@@ -2685,9 +2723,26 @@ class _RideShellPageState extends State<RideShellPage>
                   onPageChanged: _onPageChanged,
                   itemBuilder: (context, rawPage) =>
                       _pageAt(pageOf(rawPage, count: _pageCount)),
+                  ),
                 ),
               ),
             ),
+            // La veille d'une carte posée dans une grille : le site ne voile
+            // que sa case, il faut éteindre le reste de la page. Un tap
+            // réveille, comme sur le voile de la page web.
+            if (_mapHosted && _onMap && _screenPolicy.asleep)
+              Positioned(
+                key: const ValueKey('voile-grille'),
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: bandHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => unawaited(_web?.requestWake()),
+                  child: const ColoredBox(color: Colors.black),
+                ),
+              ),
             // La page ouverte depuis le menu, par-dessus le défilement et la
             // carte.
             //
@@ -3032,7 +3087,9 @@ class _RideShellPageState extends State<RideShellPage>
             // occupe déjà le coin droit) : cap mesuré, et bouton pour forcer
             // sa priorité sur la course GPS — utile sous un couvert
             // forestier (voir `RiderCompass.forced`).
-            if (_onMap)
+            // Pas sur une carte en case : le coin est celui de l'en-tête de
+            // la page, pas de la carte.
+            if (_onMap && !_mapHosted)
               Positioned(
                 key: const ValueKey('boussole'),
                 top: 8,
@@ -3253,6 +3310,27 @@ class _RideShellPageState extends State<RideShellPage>
       // toute page hors carte — même convention que les autres commandes qui
       // n'auraient que « non » à répondre (`onClearRoute`, `onDownloadOffline`).
       onHidePage: _canHide(page) ? () => _hidePage(page) : null,
+      onMapHole: page.hostsMap ? _onMapHole : null,
+    );
+  }
+
+  /// Le WebView et sa zone de glissé : le cadre des pages, ou la case carte
+  /// quand la carte est posée dans une grille ([_webRect]).
+  Widget _webPositioned({
+    required Key key,
+    required double bandHeight,
+    required Widget child,
+  }) {
+    if (_webRect case final rect?) {
+      return Positioned.fromRect(key: key, rect: rect, child: child);
+    }
+    return Positioned(
+      key: key,
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: bandHeight,
+      child: child,
     );
   }
 
@@ -3284,7 +3362,9 @@ class _RideShellPageState extends State<RideShellPage>
             children: [
               if (_overlay)
                 Positioned.fill(child: RadarSideGauge(view: radar, side: side)),
-              if (_onMap && _hasSeveralPages)
+              // Pas sur une carte en case : ailleurs que dans le trou, la page
+              // fait déjà défiler.
+              if (_onMap && !_mapHosted && _hasSeveralPages)
                 Positioned(
                   left: left ? 0 : null,
                   right: left ? null : 0,
