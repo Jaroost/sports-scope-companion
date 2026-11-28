@@ -21,6 +21,7 @@ import 'dashboard/companion_settings_store.dart';
 import 'dashboard/preset_picker.dart';
 import 'dashboard/ride_preset.dart';
 import 'devices/device_linker.dart';
+import 'devices/adv_sniff_page.dart';
 import 'devices/gatt_sniff_page.dart';
 import 'devices/known_devices_store.dart';
 import 'devices/sensor_status_strip.dart';
@@ -830,6 +831,14 @@ class _HomePageState extends State<HomePage> with RouteAware {
     ));
   }
 
+  /// Banc d'essai : les annonces BLE de ce qui ne se connecte à rien
+  /// (télécommande de lampe…) — voir `devices/adv_sniff_page.dart`.
+  void _openAdvSniff() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const AdvSniffPage(),
+    ));
+  }
+
   /// Banc d'essai temporaire, le temps de vérifier en sortie la détection de
   /// dérive de la boussole — voir `phone/debug_log_page.dart`. Utile en
   /// particulier loin de tout `adb` : le journal reste lisible sur le
@@ -1119,6 +1128,13 @@ class _HomePageState extends State<HomePage> with RouteAware {
                 child: const ListTile(
                   leading: Icon(Icons.bug_report),
                   title: Text('Sniff GATT (D-Fly)'),
+                ),
+              ),
+              PopupMenuItem(
+                value: _openAdvSniff,
+                child: const ListTile(
+                  leading: Icon(Icons.wifi_tethering),
+                  title: Text('Sniff annonces BLE'),
                 ),
               ),
               PopupMenuItem(
