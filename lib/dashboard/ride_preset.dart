@@ -38,6 +38,7 @@ class RidePreset {
     this.battery = const BatterySettings(),
     this.climb = const ClimbSettings(),
     this.navigation = const NavigationSettings(),
+    this.mapControls = const MapControlsSettings(),
     this.workout = const WorkoutSettings(),
     this.laps = const LapSettings(),
     this.lighting = const LightingSettings(),
@@ -137,6 +138,10 @@ class RidePreset {
   /// Boussole verrouillée au départ et profil de routage — voir
   /// [NavigationSettings].
   final NavigationSettings navigation;
+
+  /// Gestes de la carte de navigation (déplacement, veille, recentrage) —
+  /// voir [MapControlsSettings].
+  final MapControlsSettings mapControls;
   final WorkoutSettings workout;
   final LapSettings laps;
   final LightingSettings lighting;
@@ -318,6 +323,7 @@ class RidePreset {
       battery: BatterySettings.parse(raw['battery']),
       climb: ClimbSettings.parse(raw['climb']),
       navigation: NavigationSettings.parse(raw['navigation']),
+      mapControls: MapControlsSettings.parse(raw['map_controls']),
       workout: WorkoutSettings.parse(raw['workout']),
       laps: LapSettings.parse(raw['laps']),
       lighting: LightingSettings.parse(raw['lighting']),
@@ -1729,6 +1735,52 @@ class BatterySettings {
 /// [BatterySettings.sounds] : un document plus ancien que ce réglage ne doit
 /// pas faire perdre le son en silence.
 @immutable
+/// Les gestes de la carte de navigation, pensés pour les gants d'hiver où deux
+/// doigts et un appui tenu passent mal (`map_controls`, `sanitize_map_controls`
+/// côté Rails). Rejoués au WebView à chaque `ready` (`setMapControls`) : c'est
+/// la page web qui applique déplacement, veille et recentrage.
+///
+/// Défauts = clé absente = comportement d'avant ce réglage : deux doigts,
+/// appui long, pas de recentrage.
+class MapControlsSettings {
+  const MapControlsSettings({
+    this.oneFingerPan = false,
+    this.sleep = 'hold',
+    this.autoRecenterSeconds = 0,
+  });
+
+  /// La carte se déplace-t-elle à un doigt ? Vrai, le glissé horizontal au
+  /// milieu de la carte lui revient : `MapSwipeZone` se retire, et ce sont les
+  /// bandes des bords (`MapEdgeHandle`, élargies) qui changent de page.
+  final bool oneFingerPan;
+
+  /// `hold`, `double_tap` ou `both` — n'est lu que par la page web.
+  final String sleep;
+
+  /// 0 = jamais.
+  final int autoRecenterSeconds;
+
+  static const _sleepGestures = {'hold', 'double_tap', 'both'};
+
+  static MapControlsSettings parse(Object? raw) {
+    if (raw is! Map) return const MapControlsSettings();
+    final sleep = raw['sleep'];
+    final delay = raw['auto_recenter_s'];
+    return MapControlsSettings(
+      oneFingerPan: raw['pan'] == 'one_finger',
+      sleep: sleep is String && _sleepGestures.contains(sleep) ? sleep : 'hold',
+      autoRecenterSeconds: delay is int && delay > 0 ? delay : 0,
+    );
+  }
+
+  /// Forme attendue par `setMapControls` (companionBridge.ts).
+  Map<String, Object> toJson() => {
+        'pan': oneFingerPan ? 'one_finger' : 'two_fingers',
+        'sleep': sleep,
+        'auto_recenter_s': autoRecenterSeconds,
+      };
+}
+
 class ClimbSettings {
   const ClimbSettings({
     this.sounds = true,

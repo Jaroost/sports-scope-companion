@@ -7,7 +7,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../account/site_session.dart';
 import '../ble/sensor_hub.dart';
-import '../dashboard/ride_preset.dart' show MapCommand, TraveledPathSettings;
+import '../dashboard/ride_preset.dart' show MapCommand, MapControlsSettings, TraveledPathSettings;
 import '../navigation/navigation_target.dart';
 import '../navigation/sensor_bridge.dart';
 import '../phone/debug_log.dart';
@@ -444,6 +444,20 @@ class NavigationWebController {
       );
     } catch (e) {
       debugPrint('[web] économie de données ignorée : $e');
+    }
+  }
+
+  /// Gestes de la carte (`MapControlsSettings`) : déplacement à un ou deux
+  /// doigts, geste de veille, recentrage automatique. Rejoué à chaque `ready`,
+  /// même raison que [setFreeClimbProfile] ; `?.` : un site plus ancien garde
+  /// ses gestes habituels.
+  Future<void> setMapControls(MapControlsSettings settings) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.setMapControls?.(${jsonEncode(settings.toJson())}));',
+      );
+    } catch (e) {
+      debugPrint('[web] gestes de carte ignorés : $e');
     }
   }
 

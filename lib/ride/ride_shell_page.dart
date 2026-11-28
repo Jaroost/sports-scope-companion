@@ -2417,6 +2417,7 @@ class _RideShellPageState extends State<RideShellPage>
         // y compris le premier — voir NavigationWebController.setDataSaver.
         unawaited(_web?.setDataSaver(widget.dataSaver.enabled) ?? Future.value());
         unawaited(_web?.setFreeClimbProfile(_preset.climb.freeProfile) ?? Future.value());
+        unawaited(_web?.setMapControls(_preset.mapControls) ?? Future.value());
         final nav = _preset.navigation;
         if (nav.hasRouting) {
           unawaited(_web?.setNavigationRouting(nav.routingSport!, nav.routingProfile!) ?? Future.value());
@@ -2682,7 +2683,13 @@ class _RideShellPageState extends State<RideShellPage>
               _webPositioned(
                 key: const ValueKey('glisse-carte'),
                 bandHeight: bandHeight,
-                child: MapSwipeZone(pages: _pages, enabled: _onMap && _hasSeveralPages),
+                // Carte déplacée à un doigt (`map_controls.pan`, gants) : le
+                // glissé du milieu lui revient, on change alors de page par les
+                // bandes des bords, élargies (`MapEdgeHandle`).
+                child: MapSwipeZone(
+                  pages: _pages,
+                  enabled: _onMap && _hasSeveralPages && !_preset.mapControls.oneFingerPan,
+                ),
               ),
             // Les pages de données, dans le même cadre, opaques quand elles sont
             // là. La page carte est vide : c'est le WebView qu'on voit à travers.
@@ -3373,6 +3380,11 @@ class _RideShellPageState extends State<RideShellPage>
                   child: MapEdgeHandle(
                     direction: left ? -1 : 1,
                     onStep: _stepPage,
+                    // Seul chemin tactile vers la page d'à côté quand la carte
+                    // prend le glissé d'un doigt : 22 pt se ratent au gant.
+                    width: _preset.mapControls.oneFingerPan
+                        ? MapEdgeHandle.gloveWidth
+                        : MapEdgeHandle.defaultWidth,
                     // Le repère ne s'efface que devant une jauge : sans
                     // habillage, la gouttière n'a rien d'autre à montrer, et
                     // faire disparaître le seul repère de changement de page

@@ -21,6 +21,7 @@ class MapEdgeHandle extends StatelessWidget {
     required this.direction,
     required this.onStep,
     this.showBar = true,
+    this.width = defaultWidth,
   });
 
   /// Ce que vaut un *appui* sur cette bande : `1` pour celle de droite (la page
@@ -38,7 +39,15 @@ class MapEdgeHandle extends StatelessWidget {
   /// continue de prendre les gestes — seul son repère s'éclipse.
   final bool showBar;
 
-  static const width = 22.0;
+  static const defaultWidth = 22.0;
+
+  /// Quand la carte se déplace à un doigt (`MapControlsSettings.oneFingerPan`)
+  /// les bandes sont le seul chemin tactile vers la page d'à côté, et c'est
+  /// précisément le réglage des gants : on les élargit, au prix d'un peu de
+  /// carte. Reste dans la gouttière du radar (`RadarSideGauge.width`, 72).
+  static const gloveWidth = 44.0;
+
+  final double width;
 
   @override
   Widget build(BuildContext context) {
