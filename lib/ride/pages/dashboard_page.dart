@@ -53,6 +53,7 @@ import '../offline_map_state.dart';
 import '../radar_severity.dart';
 import '../widgets/dashboard_grid.dart';
 import '../widgets/list_body.dart';
+import '../widgets/map_hole.dart';
 import 'lap_list_page.dart';
 
 /// Une page de données du tableau de bord, telle que le profil la décrit.
@@ -96,6 +97,7 @@ class DashboardPage extends StatelessWidget {
     this.debugClimbProfile,
     this.onLeaveRide,
     this.onGridMeasured,
+    this.onMapHole,
     this.onHidePage,
     this.onShowPage,
     this.visible = true,
@@ -257,6 +259,12 @@ class DashboardPage extends StatelessWidget {
   /// peut dessiner, ce sont des pixels.
   final ValueChanged<Size>? onGridMeasured;
 
+  /// Où est la case carte de cette page ([MapBlock]), relative au cadre de la
+  /// page — que la coquille recadre le WebView dessous. Seulement pour une
+  /// grille qui porte la carte, et seulement dans le défilement (une telle
+  /// page ne se range jamais derrière le menu) : ailleurs, la case reste vide.
+  final ValueChanged<Rect>? onMapHole;
+
   /// « Masquer cette page » — la retire du défilement pour la ranger derrière
   /// le menu, le temps de la sortie (voir `RideShellPage._hidePage`). Nul sur
   /// une page déjà ouverte depuis le menu ([onClose] non nul, pas de menu
@@ -296,25 +304,29 @@ class DashboardPage extends StatelessWidget {
     ValueNotifier<RideLap?>? selectedLap,
     ValueNotifier<VoidCallback?>? pickLap,
   ) {
-    return ColoredBox(
-      color: const Color(0xFF16181B),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(selectedLap, pickLap),
-              // Moins d'écart qu'avant : un titre discret n'a pas besoin d'être
-              // détaché de ce qu'il nomme, et cette page ne doit pas défiler.
-              const SizedBox(height: 8),
-              Expanded(child: _body(selectedLap, pickLap)),
-            ],
-          ),
+    const background = Color(0xFF16181B);
+    final content = SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(selectedLap, pickLap),
+            // Moins d'écart qu'avant : un titre discret n'a pas besoin d'être
+            // détaché de ce qu'il nomme, et cette page ne doit pas défiler.
+            const SizedBox(height: 8),
+            Expanded(child: _body(selectedLap, pickLap)),
+          ],
         ),
       ),
     );
+    // Une grille qui porte la carte : le fond se troue sur sa case, et le
+    // WebView de la coquille se voit à travers (voir `map_hole.dart`).
+    if (onMapHole case final onHole? when page.hostsMap) {
+      return MapHoleFrame(color: background, onHole: onHole, child: content);
+    }
+    return ColoredBox(color: background, child: content);
   }
 
   Widget _body(
@@ -627,6 +639,9 @@ class DashboardPage extends StatelessWidget {
             textColor: bell.textColor,
           ),
         EmptyBlock() => const SizedBox.shrink(),
+        // Un trou mesuré, pas un dessin : la carte est le WebView de la
+        // coquille, peint derrière la page (voir `MapHoleFrame` dans [_frame]).
+        MapBlock() => const MapHole(),
       };
 
   static bool _isPower(MetricId metric) =>

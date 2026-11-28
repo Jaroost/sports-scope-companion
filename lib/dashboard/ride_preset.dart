@@ -234,7 +234,7 @@ class RidePreset {
   int? get mapPageIndex {
     final swipe = ridePages;
     for (var i = 0; i < swipe.length; i++) {
-      if (swipe[i] is MapPageSpec) return i;
+      if (swipe[i].hostsMap) return i;
     }
     return null;
   }
@@ -329,9 +329,11 @@ class RidePreset {
     );
   }
 
-  /// Les pages du document, **au plus une carte**.
+  /// Les pages du document, **au plus une carte** — page carte ou case carte
+  /// d'une grille ([MapBlock]) confondues.
   ///
-  /// Les cartes suivantes sont retirées : deux cartes voudraient dire deux
+  /// Les cartes suivantes sont retirées (une grille perd sa case carte, et
+  /// disparaît s'il ne lui reste rien) : deux cartes voudraient dire deux
   /// identités pour un seul WebView, alors que l'instance MapLibre est unique et
   /// doit le rester (la démonter coûte le pointeur de virage, la progression et
   /// les tuiles en mémoire).
@@ -342,11 +344,16 @@ class RidePreset {
     var mapSeen = false;
 
     for (final entry in raw) {
-      final page = RidePageSpec.parse(entry);
+      var page = RidePageSpec.parse(entry);
       if (page == null) continue;
-      if (page is MapPageSpec) {
-        if (mapSeen) continue;
-        mapSeen = true;
+      if (page.hostsMap) {
+        if (mapSeen) {
+          if (page is! GridPageSpec) continue;
+          page = page.withoutMap();
+          if (page == null) continue;
+        } else {
+          mapSeen = true;
+        }
       }
       pages.add(page);
     }
@@ -416,6 +423,12 @@ sealed class RidePageSpec {
   });
 
   final String title;
+
+  /// Cette page porte-t-elle la carte — page carte plein écran, ou grille où
+  /// une case la contient ([MapBlock]) ? C'est sur elle que le WebView est
+  /// visible, et c'est elle que visent le retour automatique, la veille et le
+  /// chargement d'un tracé.
+  bool get hostsMap => false;
 
   /// Identifiant stable, choisi sur le site — `null` si le document ne le
   /// fournit pas (contrat plus ancien, ou page qui n'a jamais eu besoin
@@ -594,6 +607,9 @@ enum PageMenuCondition {
 /// catalogue n'y change rien.
 class MapPageSpec extends RidePageSpec {
   const MapPageSpec({super.key, super.hideWorkoutBadge}) : super(title: 'Carte');
+
+  @override
+  bool get hostsMap => true;
 }
 
 /// Une grille de `rows` × `cols`, avec fusions.
@@ -629,6 +645,33 @@ class GridPageSpec extends RidePageSpec {
   /// géométrie des cellules (cf. [placedDividers]).
   final List<GridDivider> dividers;
 
+  @override
+  bool get hostsMap => cells.any((cell) => cell.block is MapBlock);
+
+  /// La même grille sans sa case carte — pour une carte en trop (voir
+  /// [RidePreset._pages]). `null` s'il ne reste rien, comme une grille vide au
+  /// décodage.
+  GridPageSpec? withoutMap() {
+    final kept = [for (final cell in cells) if (cell.block is! MapBlock) cell];
+    if (kept.isEmpty) return null;
+    return GridPageSpec(
+      title: title,
+      rows: rows,
+      cols: cols,
+      cells: kept,
+      dividers: dividers,
+      menu: menu,
+      menuCondition: menuCondition,
+      menuConditionLapName: menuConditionLapName,
+      menuAutoOpen: menuAutoOpen,
+      icon: icon,
+      key: key,
+      leaveButton: leaveButton,
+      hideWorkoutBadge: hideWorkoutBadge,
+      hideOnDataSaver: hideOnDataSaver,
+    );
+  }
+
   /// Au-delà, les cases deviennent trop petites pour porter un chiffre lisible
   /// en roulant — c'est la même raison qui borne le bandeau à quatre cases.
   static const maxSide = 12;
@@ -655,21 +698,27 @@ class GridPageSpec extends RidePageSpec {
     // cycliste jusqu'à un rectangle noir.
     if (cells.isEmpty) return null;
 
+    // Une grille qui porte la carte obéit aux règles de la page carte : jamais
+    // derrière le menu, jamais retirée par l'économie de données. Le WebView
+    // est peint au fond de la pile pour toute la sortie, ce n'est pas une page
+    // qu'on ouvre et qu'on referme (même règle côté site).
+    final hostsMap = cells.any((cell) => cell.block is MapBlock);
+
     return GridPageSpec(
       title: title ?? 'Mesures',
       rows: rows,
       cols: cols,
       cells: cells,
       dividers: _gridDividers(raw['dividers'], rows: rows, cols: cols),
-      menu: menu,
-      menuCondition: menuCondition,
-      menuConditionLapName: menuConditionLapName,
-      menuAutoOpen: menuAutoOpen,
+      menu: menu && !hostsMap,
+      menuCondition: hostsMap ? null : menuCondition,
+      menuConditionLapName: hostsMap ? null : menuConditionLapName,
+      menuAutoOpen: menuAutoOpen && !hostsMap,
       icon: icon,
       key: key,
       leaveButton: leaveButton,
       hideWorkoutBadge: hideWorkoutBadge,
-      hideOnDataSaver: hideOnDataSaver,
+      hideOnDataSaver: hideOnDataSaver && !hostsMap,
     );
   }
 }

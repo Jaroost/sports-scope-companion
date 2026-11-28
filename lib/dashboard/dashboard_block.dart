@@ -199,6 +199,7 @@ sealed class DashboardBlock {
           textColor: textColor,
         ),
       'empty' => const EmptyBlock(),
+      'map' => const MapBlock(),
       _ => null,
     };
   }
@@ -2711,6 +2712,29 @@ class LapMetricTrendBlock extends DashboardBlock {
 
   @override
   int get hashCode => Object.hash(source, mode, color, textColor);
+}
+
+/// La carte de navigation posée dans une case de grille, à côté d'autres
+/// composants — l'alternative à la page carte plein écran (`MapPageSpec`).
+///
+/// **La case ne dessine pas la carte.** Le WebView reste unique, monté au fond
+/// de la pile pour toute la sortie (voir `RideShellPage`) : la case est un trou
+/// transparent dans une page opaque (`MapHole`, `widgets/map_hole.dart`), et la
+/// coquille recadre le WebView sur ce trou. Le démonter pour le remonter dans
+/// la case coûterait le pointeur de virage, la progression et les tuiles.
+///
+/// Au plus une par profil, carte plein écran comprise (`RidePreset._pages`), et
+/// seulement dans une `GridPageSpec` : une page qui défile déplacerait le trou
+/// sous un WebView qui, lui, ne défile pas. Ailleurs, elle ne dessine rien.
+/// Ni couleur ni texte : il n'y a pas de surface à teinter.
+class MapBlock extends DashboardBlock {
+  const MapBlock();
+
+  @override
+  bool operator ==(Object other) => other is MapBlock;
+
+  @override
+  int get hashCode => 1;
 }
 
 /// Une cellule volontairement vide.
