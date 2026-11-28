@@ -255,12 +255,15 @@ class _AdvSniffPageState extends State<AdvSniffPage> {
           Text('Signal ≥ ${_minRssi.round()} dBm',
               style: Theme.of(context).textTheme.bodySmall),
           Expanded(
+            // Inversé pour se lire comme une portée : à gauche (-30 dBm) seul
+            // ce qui est collé au téléphone, à droite (-100 dBm) tout ce qui
+            // émet aux alentours.
             child: Slider(
-              value: _minRssi,
-              min: -100,
-              max: -30,
+              value: -_minRssi,
+              min: 30,
+              max: 100,
               divisions: 70,
-              onChanged: (v) => setState(() => _minRssi = v),
+              onChanged: (v) => setState(() => _minRssi = -v),
             ),
           ),
         ],
