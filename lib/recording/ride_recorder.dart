@@ -344,6 +344,13 @@ class RideRecorder extends ChangeNotifier {
   /// GPS a accroché.
   GpsFix? get lastFix => _lastFix;
 
+  /// Le premier point compté de la sortie — le « départ » de « ramène-moi au
+  /// départ ». Pris au premier point **enregistré**, pas au premier point vu :
+  /// le GPS tourne déjà en pause, et un départ posé avant d'appuyer sur
+  /// « Démarrer » serait le parking, pas la porte.
+  GpsFix? get startFix => _startFix;
+  GpsFix? _startFix;
+
   /// Les capteurs que le profil de sortie retient. Fixés au démarrage et non
   /// relus ensuite : couper le GPS en pleine sortie couperait la trace en deux.
   SensorSettings _sensors = const SensorSettings();
@@ -399,6 +406,7 @@ class RideRecorder extends ChangeNotifier {
     movingMsTrack.reset();
     _metricTracks.clear();
     _lastFix = null;
+    _startFix = null;
     _referenceFix = null;
     _sawMockFix = false;
     _lastMetaSave = DateTime.now();
@@ -581,6 +589,8 @@ class RideRecorder extends ChangeNotifier {
       _altimeter.calibrateWith(
           gpsAltitudeM: altitude, accuracyM: fix.accuracyM);
     }
+
+    if (_state == RecorderState.recording) _startFix ??= fix;
 
     // En pause, on suit la position sans la compter : reprendre après dix
     // minutes de café ne doit pas ajouter la ligne droite jusqu'au bar.

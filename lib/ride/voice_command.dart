@@ -56,6 +56,48 @@ class RerouteVoiceCommand extends VoiceCommand {
   const RerouteVoiceCommand();
 }
 
+/// « Combien il reste ? » : distance et dénivelé restants sur le tracé.
+class RemainingVoiceCommand extends VoiceCommand {
+  const RemainingVoiceCommand();
+}
+
+/// « Mes moyennes » : le bilan de la sortie enregistrée.
+class AveragesVoiceCommand extends VoiceCommand {
+  const AveragesVoiceCommand();
+}
+
+/// « Batteries » : le niveau des capteurs connectés et du téléphone.
+class BatteriesVoiceCommand extends VoiceCommand {
+  const BatteriesVoiceCommand();
+}
+
+/// « Combien de temps pour ce bloc ? », « que faire pendant le bloc ? » : le
+/// bloc d'entraînement en cours, son temps restant et sa consigne.
+class WorkoutBlockVoiceCommand extends VoiceCommand {
+  const WorkoutBlockVoiceCommand();
+}
+
+/// « Le prochain col ? »
+class NextClimbVoiceCommand extends VoiceCommand {
+  const NextClimbVoiceCommand();
+}
+
+/// « Ramène-moi au départ / à la maison » : un trajet vers le premier point
+/// de la sortie enregistrée.
+class ReturnToStartVoiceCommand extends VoiceCommand {
+  const ReturnToStartVoiceCommand();
+}
+
+/// « Lance un entraînement » : la liste du catalogue, à choisir à la voix.
+class ChooseWorkoutVoiceCommand extends VoiceCommand {
+  const ChooseWorkoutVoiceCommand();
+}
+
+/// « Lance un itinéraire » : la liste « Mes itinéraires », à choisir à la voix.
+class ChooseRouteVoiceCommand extends VoiceCommand {
+  const ChooseRouteVoiceCommand();
+}
+
 /// Minuscules, sans accents ni ponctuation, espaces resserrés : le moteur hors
 /// ligne n'est constant ni sur les accents ni sur les apostrophes, et un titre
 /// de page tapé dans l'éditeur non plus.
@@ -117,6 +159,7 @@ VoiceCommand? parseVoiceCommand(String heard, {Iterable<String> pageTitles = con
       .hasMatch(text)) {
     return const RerouteVoiceCommand();
   }
+  if (parseVoiceQuestion(text) case final question?) return question;
 
   if (RegExp(r'\b(veille|eteins? (l )?ecran|dors)\b').hasMatch(text)) {
     return const SleepVoiceCommand();
@@ -142,6 +185,160 @@ VoiceCommand? parseVoiceCommand(String heard, {Iterable<String> pageTitles = con
     if (normalizeSpoken(title) == text) return ShowPageVoiceCommand(text);
   }
   return null;
+}
+
+final _showLead = RegExp(r'^(?:affiche|afficher|affiches|montre|montrer|ouvre|ouvrir|page)\b');
+
+/// Les questions et les demandes qui ne visent pas une page : ce qu'il reste,
+/// les moyennes, les batteries, le bloc, le prochain col, le retour au départ,
+/// les listes d'entraînements et d'itinéraires.
+///
+/// [text] doit être déjà passé par [normalizeSpoken]. Une phrase qui commence
+/// par un verbe d'affichage (« affiche les batteries ») n'est **pas** une
+/// question : elle vise d'abord une page de ce nom, et la coquille ne retombe
+/// sur la question que si aucune page ne s'appelle ainsi — un profil qui a
+/// composé sa page Batteries veut la voir, pas l'entendre.
+VoiceCommand? parseVoiceQuestion(String text) {
+  final shown = _showLead.hasMatch(text);
+  // Le bloc avant « il reste » : « combien il reste sur ce bloc » vise
+  // l'entraînement, pas le tracé.
+  if (RegExp(r'\b(?:bloc|blocs|intervalle|intervalles|fractionne|segment|consigne)\b').hasMatch(text)) {
+    return const WorkoutBlockVoiceCommand();
+  }
+  // Avant la liste des itinéraires : « ramène-moi au départ » n'en choisit pas.
+  if (RegExp(r'\b(?:ramene|ramener|ramenes|rentre|rentrer|rentrons|retour|retourne|retourner|'
+          r'reviens|revenir|revenons|emmene)\b.*\b(?:depart|maison|chez moi|domicile)\b')
+      .hasMatch(text)) {
+    return const ReturnToStartVoiceCommand();
+  }
+  final choose = RegExp(r'\b(?:lance|lancer|lancez|demarre|demarrer|commence|commencer|choisis|'
+          r'choisir|charge|charger|nouvel|nouveau|nouvelle|autre|change|changer|liste|mes)\b')
+      .hasMatch(text);
+  if (choose &&
+      RegExp(r'\b(?:entrainements?|seances?|programmes?|workouts?)\b').hasMatch(text)) {
+    return const ChooseWorkoutVoiceCommand();
+  }
+  // Une destination (« lance l'itinéraire vers Annecy ») reste une destination.
+  if (choose &&
+      RegExp(r'\b(?:itineraires?|parcours|traces?)\b').hasMatch(text) &&
+      !RegExp(r'\b(?:vers|jusqu|pour aller)\b').hasMatch(text)) {
+    return const ChooseRouteVoiceCommand();
+  }
+  if (RegExp(r'\b(?:prochain|prochaine|suivant|suivante|next)\b.*\b(?:col|cols|montee|bosse|ascension)\b')
+      .hasMatch(text)) {
+    return const NextClimbVoiceCommand();
+  }
+  if (shown) return null;
+  if (RegExp(r'\bmoyennes?\b').hasMatch(text)) return const AveragesVoiceCommand();
+  if (RegExp(r'\bbatteries?\b').hasMatch(text)) return const BatteriesVoiceCommand();
+  if (RegExp(r'\b(?:reste|restent|restant|restante|restants|arrivee)\b').hasMatch(text) ||
+      RegExp(r'\bcombien de (?:km|kilometres?)\b').hasMatch(text)) {
+    return const RemainingVoiceCommand();
+  }
+  return null;
+}
+
+/// Ce qu'on peut répondre à une liste lue à voix haute.
+sealed class ListChoice {
+  const ListChoice();
+}
+
+/// L'entrée [index] de la liste entière (pas de la page affichée).
+class PickListChoice extends ListChoice {
+  const PickListChoice(this.index);
+  final int index;
+}
+
+class NextListPage extends ListChoice {
+  const NextListPage();
+}
+
+class PreviousListPage extends ListChoice {
+  const PreviousListPage();
+}
+
+class CancelListChoice extends ListChoice {
+  const CancelListChoice();
+}
+
+const _ordinals = {
+  'premier': 1, 'premiere': 1, 'un': 1, 'une': 1,
+  'deuxieme': 2, 'second': 2, 'seconde': 2, 'deux': 2,
+  'troisieme': 3, 'trois': 3,
+  'quatrieme': 4, 'quatre': 4,
+  'cinquieme': 5, 'cinq': 5,
+  'sixieme': 6, 'six': 6,
+  'septieme': 7, 'sept': 7,
+  'huitieme': 8, 'huit': 8,
+  'neuvieme': 9, 'neuf': 9,
+  'dixieme': 10, 'dix': 10,
+  'onze': 11, 'douze': 12, 'treize': 13, 'quatorze': 14, 'quinze': 15,
+  'seize': 16, 'vingt': 20,
+};
+
+/// La réponse dite devant une liste paginée : [pageStart] est l'index (dans la
+/// liste entière) de la première ligne affichée, [pageLength] le nombre de
+/// lignes affichées, [labels] la liste entière.
+///
+/// Deux repères qui ne se confondent pas :
+/// - **« premier », « deuxième », « dernier »** comptent dans la page
+///   affichée — c'est ce qu'on a sous les yeux et ce qu'on vient d'entendre ;
+/// - **un numéro** (« numéro 7 », « ligne 7 », « 7 ») est celui écrit devant
+///   la ligne, donc absolu dans la liste.
+///
+/// Le nom en dernier, sur toute la liste : on peut nommer un itinéraire sans
+/// avoir tourné les pages jusqu'à lui.
+ListChoice? parseListChoice(
+  String heard, {
+  required List<String> labels,
+  required int pageStart,
+  required int pageLength,
+}) {
+  final text = normalizeSpoken(heard);
+  if (text.isEmpty) return null;
+  if (RegExp(r'\b(?:annule|annuler|stop|laisse tomber|aucun|aucune|rien|non)\b').hasMatch(text)) {
+    return const CancelListChoice();
+  }
+  if (RegExp(r'\b(?:suivante?s?|d apres|autres?|plus|encore)\b').hasMatch(text)) {
+    return const NextListPage();
+  }
+  if (RegExp(r'\b(?:precedente?s?|d avant|retour|reviens)\b').hasMatch(text)) {
+    return const PreviousListPage();
+  }
+
+  final words = text
+      .split(' ')
+      .where((w) => !const {'le', 'la', 'l', 'les', 'du', 'de', 'prends', 'prend', 'choisis',
+            'lance', 'celui', 'celle', 'ci', 'ca', 'go', 'itineraire', 'entrainement',
+            'programme', 'parcours'}.contains(w))
+      .toList();
+  if (words.isNotEmpty && words.every((w) => w == 'dernier' || w == 'derniere')) {
+    return PickListChoice(pageStart + pageLength - 1);
+  }
+  // Un numéro : « numéro 7 », « ligne 7 », « 7 », « sept ».
+  final number = RegExp(r'^(?:numero |ligne |n |no )?(\d{1,3})$').firstMatch(words.join(' '));
+  if (number != null) {
+    final n = int.parse(number.group(1)!);
+    return n >= 1 && n <= labels.length ? PickListChoice(n - 1) : null;
+  }
+  final spokenNumber =
+      RegExp(r'^(?:numero |ligne )(\w+)$').firstMatch(words.join(' '))?.group(1);
+  final spokenN = spokenNumber == null ? null : _ordinals[spokenNumber];
+  if (spokenN != null) {
+    return spokenN <= labels.length ? PickListChoice(spokenN - 1) : null;
+  }
+  final single = words.length == 1 ? _ordinals[words.single] : null;
+  if (single case final n?) {
+    // Un ordinal compte dans la page ; un nombre cardinal nu (« sept ») est le
+    // numéro de ligne, comme son écriture en chiffres.
+    final ordinal = words.single.endsWith('ieme') ||
+        const {'premier', 'premiere', 'second', 'seconde'}.contains(words.single);
+    if (ordinal) return n <= pageLength ? PickListChoice(pageStart + n - 1) : null;
+    return n <= labels.length ? PickListChoice(n - 1) : null;
+  }
+
+  final index = matchPageTitle(text, labels);
+  return index == null ? null : PickListChoice(index);
 }
 
 /// La page que désigne [spoken] parmi [titles] (index), ou `null`.
@@ -171,11 +368,46 @@ int? matchPageTitle(String spoken, List<String> titles) {
   int? best;
   var bestScore = 0;
   for (var i = 0; i < normalized.length; i++) {
-    final score = normalized[i].split(' ').where(words.contains).length;
+    final score = normalized[i]
+        .split(' ')
+        .where((w) => !stop.contains(w) && words.any((spokenWord) => similarWords(spokenWord, w)))
+        .length;
     if (score > bestScore) {
       best = i;
       bestScore = score;
     }
   }
   return best;
+}
+
+/// Deux mots qu'on tient pour le même : égaux, au pluriel près, ou à une
+/// faute près (deux pour un mot long). Un titre tapé dans l'éditeur garde ses
+/// fautes (« Battries »), et le moteur de reconnaissance, lui, écrit juste —
+/// sans cette tolérance, la page ne se laissait jamais appeler.
+bool similarWords(String a, String b) {
+  if (a == b) return true;
+  String singular(String w) => w.length > 3 && (w.endsWith('s') || w.endsWith('x'))
+      ? w.substring(0, w.length - 1)
+      : w;
+  final x = singular(a), y = singular(b);
+  if (x == y) return true;
+  final shorter = x.length < y.length ? x.length : y.length;
+  if (shorter < 4) return false;
+  final allowed = shorter >= 8 ? 2 : 1;
+  if ((x.length - y.length).abs() > allowed) return false;
+  return _editDistance(x, y) <= allowed;
+}
+
+int _editDistance(String a, String b) {
+  var previous = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final current = List<int>.filled(b.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      current[j] = [previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost]
+          .reduce((m, v) => v < m ? v : m);
+    }
+    previous = current;
+  }
+  return previous[b.length];
 }

@@ -641,6 +641,29 @@ n'annule rien : on ne devine pas ce qu'on visait.
   (`done`, `on_route`, `no_fix`, `offline`…), lue à voix haute. **Les deux
   dépôts.**
 
+### Les questions et les listes vocales
+
+`parseVoiceQuestion` (même fichier) range ce qui ne vise pas une page : ce qu'il
+reste, les moyennes, les batteries, le bloc d'entraînement (temps restant, cible,
+consigne), le prochain col, le retour au départ, et les listes d'entraînements
+et d'itinéraires. Les phrases sont composées dans `ride/voice_answers.dart`
+(pur) : mesure absente **tue**, jamais dite « zéro ».
+
+- **Un verbe d'affichage vise d'abord une page** : « affiche les batteries »
+  ouvre la page Batteries si le profil en a une, et ne retombe sur la réponse
+  dite qu'à défaut. « Batteries » tout court est la question.
+- **Les titres se rapprochent avec tolérance** (`similarWords` : pluriel, une
+  faute, deux pour un mot long) : un titre tapé « Battries » dans l'éditeur ne
+  se laissait jamais appeler.
+- **« Au départ » et « à la maison » vont au même endroit** :
+  `RideRecorder.startFix`, le premier point *enregistré*. Ni l'appli ni le site
+  ne connaissent d'adresse. Confirmé comme une destination.
+- **Listes** (`_voicePickFromList`) : cinq lignes par page, lues à voix haute et
+  tapables. « premier / deuxième / dernier » comptent **dans la page affichée**,
+  un numéro (« 7 », « numéro 7 », « sept ») est **celui écrit devant la ligne**,
+  un nom cherche dans toute la liste (`parseListChoice`). Remplacer un
+  entraînement ou un tracé en cours demande confirmation.
+
 ## Le tableau de bord de sortie (`lib/ride/`)
 
 `RideShellPage` est la coquille : plein écran, rétroéclairage, zones obstruées

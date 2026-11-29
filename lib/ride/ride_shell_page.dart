@@ -29,6 +29,7 @@ import '../recording/ride_recorder.dart';
 import '../recording/simulated_gps.dart';
 import '../training_program/training_program.dart';
 import '../training_program/training_program_catalog_store.dart';
+import '../training_program/training_program_fetch.dart';
 import '../training_program/workout_lap_series.dart';
 import '../training_program/workout_picker_sheet.dart';
 import '../ui/map_style_picker.dart';
@@ -79,6 +80,7 @@ import 'widgets/lap_started_toast.dart';
 import 'widgets/poi_approach_toast.dart';
 import 'widgets/map_edge_handle.dart';
 import 'widgets/map_swipe_zone.dart';
+import 'voice_answers.dart';
 import 'voice_command.dart';
 import 'voice_destination.dart';
 import 'widgets/nearby_pois_sheet.dart';
@@ -1738,6 +1740,14 @@ class _RideShellPageState extends State<RideShellPage>
   /// donc à poser avant lui.
   String _voiceAcceptLabel = 'Y aller';
 
+  /// La liste lue à voix haute (« lance un entraînement »), page affichée
+  /// seulement ; `null` hors liste. Chaque ligne se tape aussi : la voix
+  /// est le chemin des mains sur le guidon, pas le seul.
+  final _voiceList = ValueNotifier<VoiceListPage?>(null);
+
+  /// Le tap sur une ligne de [_voiceList], index dans la liste entière.
+  Completer<int>? _voiceListTap;
+
   /// La réponse attendue à la confirmation : « oui » dit **ou** tap sur « Y aller »,
   /// le premier qui arrive. Un « oui » seul est un mot très court que le moteur
   /// hors ligne ne remonte pas toujours (mesuré : `error_speech_timeout` sur une
@@ -1781,9 +1791,18 @@ class _RideShellPageState extends State<RideShellPage>
               valueListenable: _voice.heard,
               builder: (_, heard, __) => ValueListenableBuilder<String?>(
                 valueListenable: _voiceChoice,
-                builder: (_, choice, __) => Column(
+                // Défilable : une page de liste en gros caractères, plus la
+                // phrase entendue, dépasse l'écran d'un téléphone en paysage.
+                builder: (_, choice, __) => SingleChildScrollView(
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    ValueListenableBuilder<VoiceListPage?>(
+                      valueListenable: _voiceList,
+                      builder: (_, list, __) => list == null
+                          ? const SizedBox.shrink()
+                          : _voiceListView(list),
+                    ),
                     if (choice != null) ...[
                       Text(choice,
                           textAlign: TextAlign.center,
@@ -1799,6 +1818,7 @@ class _RideShellPageState extends State<RideShellPage>
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
@@ -1820,6 +1840,53 @@ class _RideShellPageState extends State<RideShellPage>
     ).whenComplete(() => _voicePopupOpen = false));
   }
 
+  Widget _voiceListView(VoiceListPage list) {
+    final style = Theme.of(context).textTheme.titleLarge;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < list.labels.length; i++)
+            InkWell(
+              onTap: () {
+                if (_voiceListTap case final tap? when !tap.isCompleted) {
+                  tap.complete(list.start + i);
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 40,
+                      child: Text('${list.start + i + 1}.', style: style),
+                    ),
+                    Expanded(
+                      child: Text(
+                        list.labels[i],
+                        style: style,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (list.pageCount > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Page ${list.page + 1} / ${list.pageCount}',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _closeVoicePopup() {
     if (_voicePopupOpen && mounted) {
       Navigator.of(context, rootNavigator: true).pop();
@@ -1837,6 +1904,7 @@ class _RideShellPageState extends State<RideShellPage>
   void _abortVoice() {
     _voiceAborted = true;
     if (_voiceAnswer case final a? when !a.isCompleted) a.complete(false);
+    if (_voiceListTap case final t? when !t.isCompleted) t.complete(-1);
     unawaited(_voice.abort());
   }
 
@@ -1906,6 +1974,8 @@ class _RideShellPageState extends State<RideShellPage>
       _voicePlace = null;
       _voiceReroute = null;
       _voiceAnswer = null;
+      _voiceListTap = null;
+      _voiceList.value = null;
       _voiceChoice.value = null;
       _voiceBusy = false;
       _closeVoicePopup();
@@ -2003,6 +2073,12 @@ class _RideShellPageState extends State<RideShellPage>
               // la porte.
               (normalizeSpoken(pageName) == 'carte' ? _mapPage : null);
           if (index == null) {
+            // « Affiche les batteries » sans page de ce nom : la réponse dite
+            // vaut mieux qu'un « pas de page » — c'est la même information.
+            if (parseVoiceQuestion(normalizeSpoken(pageName)) case final question?) {
+              await _voiceAnswerQuestion(question);
+              return;
+            }
             await _voiceSay('Pas de page $pageName.');
             return;
           }
@@ -2034,11 +2110,282 @@ class _RideShellPageState extends State<RideShellPage>
           await _voiceCancelWorkout();
         case RerouteVoiceCommand():
           await _voiceRerouteRoute();
+        case RemainingVoiceCommand() ||
+              AveragesVoiceCommand() ||
+              BatteriesVoiceCommand() ||
+              WorkoutBlockVoiceCommand() ||
+              NextClimbVoiceCommand() ||
+              ReturnToStartVoiceCommand() ||
+              ChooseWorkoutVoiceCommand() ||
+              ChooseRouteVoiceCommand():
+          await _voiceAnswerQuestion(command);
       }
     });
     if (!mounted || act == null) return;
     act!();
     if (ack case final text?) await _voice.speak(text);
+  }
+
+  /// Les questions et les listes — tout ce que [parseVoiceQuestion] rend. Une
+  /// réponse est dite **dans** le popup (pas après) : il porte le texte, qu'on
+  /// peut relire d'un coup d'œil si le vent a couvert la voix.
+  Future<void> _voiceAnswerQuestion(VoiceCommand question) async {
+    final recorder = widget.recorder;
+    switch (question) {
+      case RemainingVoiceCommand():
+        await _voiceSay(
+          spokenRemaining(_nav.value, DateTime.now()) ??
+              'Aucun itinéraire en cours.',
+        );
+      case AveragesVoiceCommand():
+        if (!recorder.isActive) {
+          await _voiceSay('Aucun enregistrement en cours.');
+          return;
+        }
+        await _voiceSay(
+          spokenAverages(
+            stats: recorder.stats,
+            distanceM: recorder.distanceM,
+            recorded: recorder.recorded,
+            gpsEnabled: recorder.gpsEnabled,
+          ),
+        );
+      case BatteriesVoiceCommand():
+        await _voiceSay(spokenBatteries(_battery.value));
+      case WorkoutBlockVoiceCommand():
+        final program = recorder.activeWorkout;
+        final elapsed = recorder.workoutElapsed;
+        if (program == null || elapsed == null) {
+          await _voiceSay('Aucun entraînement en cours.');
+          return;
+        }
+        await _voiceSay(spokenWorkoutBlock(program, elapsed));
+      case NextClimbVoiceCommand():
+        final list = _routeClimbs.value;
+        await _voiceSay(
+          spokenNextClimb(
+            list,
+            list == null ? null : traveledDistM(list, _nav.value),
+            _nav.value?.climb,
+          ),
+        );
+      case ReturnToStartVoiceCommand():
+        await _voiceReturnToStart();
+      case ChooseWorkoutVoiceCommand():
+        await _voiceChooseWorkout();
+      case ChooseRouteVoiceCommand():
+        await _voiceChooseRoute();
+      default:
+        break;
+    }
+  }
+
+  /// « Ramène-moi au départ » : un trajet vers le premier point enregistré,
+  /// par le même chemin que la destination dictée (`voiceNavigateTo`) et avec
+  /// la même confirmation — il remplace l'itinéraire en cours.
+  ///
+  /// « À la maison » mène au même endroit : ni l'appli ni le site ne
+  /// connaissent d'adresse, et une sortie part le plus souvent de chez soi.
+  Future<void> _voiceReturnToStart() async {
+    final web = _web;
+    if (web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    final start = widget.recorder.startFix;
+    if (start == null) {
+      await _voiceSay(
+        'Pas de point de départ : la sortie n\'est pas enregistrée avec le GPS.',
+      );
+      return;
+    }
+    final here = widget.recorder.lastFix;
+    final distance = here?.distanceTo(start);
+    if (distance != null && distance < 100) {
+      await _voiceSay('Vous êtes au départ.');
+      return;
+    }
+    final spoken = distance == null
+        ? 'Retour au départ'
+        : 'Retour au départ, à ${spokenDistanceM(distance)} à vol d\'oiseau';
+    _voiceTitle.value = 'On y va ?';
+    _voiceAcceptLabel = 'Y aller';
+    _voiceChoice.value = spoken;
+    await _voice.speak('$spoken. On y va ?');
+    if (_voiceStopped) return;
+    if (!await _confirmDestination(spoken)) {
+      if (!_voiceAborted && mounted) await _voiceSay('D\'accord, j\'annule.');
+      return;
+    }
+    if (_voiceStopped) return;
+    await web.voiceNavigateTo('Départ', start.lat, start.lng);
+    if (_mapPage case final page?) _goToPage(page);
+    await _voiceSay('C\'est parti.');
+  }
+
+  /// « Lance un entraînement » : le catalogue en cache (celui de la feuille
+  /// `WorkoutPickerSheet`), lu et choisi à la voix. Le programme lui-même se
+  /// télécharge au choix, comme depuis la feuille.
+  Future<void> _voiceChooseWorkout() async {
+    final programs = widget.trainingPrograms.programs;
+    if (programs.isEmpty) {
+      await _voiceSay('Aucun entraînement dans le catalogue.');
+      return;
+    }
+    final index = await _voicePickFromList('Quel entraînement ?', [
+      for (final p in programs) p.name,
+    ]);
+    if (index == null || _voiceStopped) return;
+    final summary = programs[index];
+    final active = widget.recorder.activeWorkout;
+    if (active != null &&
+        !await _voiceConfirmCancel(
+          'Remplacer ${active.name} ?',
+          summary.name,
+        )) {
+      return;
+    }
+    _voiceTitle.value = 'Chargement…';
+    final program = await fetchSharedTrainingProgram(summary.shareToken);
+    if (_voiceStopped) return;
+    if (program == null) {
+      await _voiceSay('Programme injoignable.');
+      return;
+    }
+    widget.recorder.startWorkout(program);
+    await _voiceSay('C\'est parti pour ${program.name}.');
+  }
+
+  /// « Lance un itinéraire » : la liste « Mes itinéraires » en cache, lue et
+  /// choisie à la voix. Remplacer un tracé suivi perd sa progression : même
+  /// confirmation que pour le retirer.
+  Future<void> _voiceChooseRoute() async {
+    if (_web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    final routes = widget.routes.routes;
+    if (routes.isEmpty) {
+      await _voiceSay('Aucun itinéraire enregistré.');
+      return;
+    }
+    final index = await _voicePickFromList('Quel itinéraire ?', [
+      for (final r in routes) r.name,
+    ]);
+    if (index == null || _voiceStopped) return;
+    final route = routes[index];
+    if (_nav.value?.onRoute == true &&
+        !await _voiceConfirmCancel(
+          'Remplacer l\'itinéraire en cours ?',
+          route.name,
+        )) {
+      return;
+    }
+    _openTarget(
+      NavigationTarget(shareToken: route.shareToken, label: route.name),
+    );
+    await _voiceSay('C\'est parti pour ${route.name}.');
+  }
+
+  /// Lignes par page : cinq noms se lisent en une dizaine de secondes, et
+  /// tiennent dans le popup sans défiler.
+  static const _voiceListPageSize = 5;
+
+  /// Une liste lue à voix haute, page par page, jusqu'à un choix
+  /// ([parseListChoice]) ou un abandon. Rend l'index dans [labels], ou `null`.
+  ///
+  /// La page n'est relue qu'à son changement ; une réponse incomprise ne fait
+  /// que reposer la question, sans quoi chaque raté coûterait la liste
+  /// entière. Bornée à quelques essais : un micro qui n'entend que le vent ne
+  /// doit pas tenir le popup ouvert pour le reste de la sortie.
+  Future<int?> _voicePickFromList(String question, List<String> labels) async {
+    final pageCount =
+        (labels.length + _voiceListPageSize - 1) ~/ _voiceListPageSize;
+    var page = 0;
+    var readPage = true;
+    for (var misses = 0; misses < 4;) {
+      final start = page * _voiceListPageSize;
+      final end = (start + _voiceListPageSize).clamp(0, labels.length);
+      final visible = labels.sublist(start, end);
+      _voiceList.value = VoiceListPage(
+        labels: visible,
+        start: start,
+        page: page,
+        pageCount: pageCount,
+      );
+      _voiceTitle.value = question;
+      if (readPage) {
+        final reading = [
+          for (var i = 0; i < visible.length; i++)
+            '${start + i + 1}, ${visible[i]}',
+        ].join('. ');
+        final more = page + 1 < pageCount ? ' Ou page suivante.' : '';
+        await _voice.speak('$question $reading.$more');
+        readPage = false;
+      } else {
+        await _voice.speak(question);
+      }
+      if (_voiceStopped) return null;
+
+      final tap = _voiceListTap = Completer<int>();
+      unawaited(
+        _voice.listen(maxLength: const Duration(seconds: 8)).then((heard) {
+          if (tap.isCompleted) return;
+          final choice = heard == null
+              ? null
+              : parseListChoice(
+                  heard,
+                  labels: labels,
+                  pageStart: start,
+                  pageLength: visible.length,
+                );
+          tap.complete(switch (choice) {
+            PickListChoice(:final index) => index,
+            NextListPage() => -2,
+            PreviousListPage() => -3,
+            CancelListChoice() => -1,
+            null => -4,
+          });
+        }),
+      );
+      final answer = await tap.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => -4,
+      );
+      _voiceListTap = null;
+      await _voice.abort();
+      if (_voiceStopped) return null;
+      switch (answer) {
+        case -1:
+          _voiceList.value = null;
+          await _voiceSay('D\'accord, j\'annule.');
+          return null;
+        case -2:
+          if (page + 1 < pageCount) {
+            page++;
+            readPage = true;
+          } else {
+            await _voice.speak('C\'est la dernière page.');
+          }
+        case -3:
+          if (page > 0) {
+            page--;
+            readPage = true;
+          } else {
+            await _voice.speak('C\'est la première page.');
+          }
+        case -4:
+          misses++;
+          if (misses < 4) await _voice.speak('Je n\'ai pas compris.');
+        default:
+          _voiceList.value = null;
+          return answer;
+      }
+      if (_voiceStopped) return null;
+    }
+    _voiceList.value = null;
+    await _voiceSay('Je laisse tomber.');
+    return null;
   }
 
   /// Une annulation dite : la même confirmation que la destination (« oui »
@@ -3690,4 +4037,21 @@ class _RideShellPageState extends State<RideShellPage>
       ),
     );
   }
+}
+
+/// La page d'une liste vocale affichée dans le popup : [labels] les lignes
+/// visibles, [start] l'index de la première dans la liste entière.
+@immutable
+class VoiceListPage {
+  const VoiceListPage({
+    required this.labels,
+    required this.start,
+    required this.page,
+    required this.pageCount,
+  });
+
+  final List<String> labels;
+  final int start;
+  final int page;
+  final int pageCount;
 }
