@@ -238,7 +238,7 @@ VoiceCommand? parseVoiceQuestion(String text) {
   return null;
 }
 
-/// Ce qu'on peut répondre à une liste lue à voix haute.
+/// Ce qu'on peut répondre à une liste proposée à la voix.
 sealed class ListChoice {
   const ListChoice();
 }

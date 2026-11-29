@@ -189,7 +189,7 @@ lui-même le geste) → résolution (`Di2ButtonGesturePolicy`, `resolve()` en fi
 (guidage, entraînement) **confirmées**, recalcul sans confirmation
 (`voiceReroute`, deux dépôts). Mesure absente : se taire, jamais « zéro ».
 Titres rapprochés avec tolérance (`similarWords`). « Au départ » =
-`RideRecorder.startFix`. Listes de 5, ordinal dans la page affichée, numéro =
+`RideRecorder.startFix`. Listes de 5 **affichées, pas lues** (question posée une fois, puis écoute), ordinal dans la page affichée, numéro =
 celui écrit.
 
 ## Le tableau de bord de sortie (`lib/ride/`)

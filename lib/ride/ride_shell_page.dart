@@ -1740,7 +1740,7 @@ class _RideShellPageState extends State<RideShellPage>
   /// donc à poser avant lui.
   String _voiceAcceptLabel = 'Y aller';
 
-  /// La liste lue à voix haute (« lance un entraînement »), page affichée
+  /// La liste proposée à la voix (« lance un entraînement »), page affichée
   /// seulement ; `null` hors liste. Chaque ligne se tape aussi : la voix
   /// est le chemin des mains sur le guidon, pas le seul.
   final _voiceList = ValueNotifier<VoiceListPage?>(null);
@@ -2291,18 +2291,20 @@ class _RideShellPageState extends State<RideShellPage>
   /// tiennent dans le popup sans défiler.
   static const _voiceListPageSize = 5;
 
-  /// Une liste lue à voix haute, page par page, jusqu'à un choix
-  /// ([parseListChoice]) ou un abandon. Rend l'index dans [labels], ou `null`.
+  /// Une liste affichée page par page, jusqu'à un choix ([parseListChoice])
+  /// ou un abandon. Rend l'index dans [labels], ou `null`.
   ///
-  /// La page n'est relue qu'à son changement ; une réponse incomprise ne fait
-  /// que reposer la question, sans quoi chaque raté coûterait la liste
-  /// entière. Bornée à quelques essais : un micro qui n'entend que le vent ne
-  /// doit pas tenir le popup ouvert pour le reste de la sortie.
+  /// Les noms ne sont pas lus : le popup les montre, et cinq titres dits à
+  /// chaque page tenaient le micro fermé une dizaine de secondes. La question
+  /// n'est posée qu'une fois ; ensuite on écoute seulement (numéro, titre,
+  /// page suivante / précédente, annule). Bornée à quelques essais : un micro
+  /// qui n'entend que le vent ne doit pas tenir le popup ouvert pour le reste
+  /// de la sortie.
   Future<int?> _voicePickFromList(String question, List<String> labels) async {
     final pageCount =
         (labels.length + _voiceListPageSize - 1) ~/ _voiceListPageSize;
     var page = 0;
-    var readPage = true;
+    var asked = false;
     for (var misses = 0; misses < 4;) {
       final start = page * _voiceListPageSize;
       final end = (start + _voiceListPageSize).clamp(0, labels.length);
@@ -2314,18 +2316,11 @@ class _RideShellPageState extends State<RideShellPage>
         pageCount: pageCount,
       );
       _voiceTitle.value = question;
-      if (readPage) {
-        final reading = [
-          for (var i = 0; i < visible.length; i++)
-            '${start + i + 1}, ${visible[i]}',
-        ].join('. ');
-        final more = page + 1 < pageCount ? ' Ou page suivante.' : '';
-        await _voice.speak('$question $reading.$more');
-        readPage = false;
-      } else {
+      if (!asked) {
         await _voice.speak(question);
+        asked = true;
+        if (_voiceStopped) return null;
       }
-      if (_voiceStopped) return null;
 
       final tap = _voiceListTap = Completer<int>();
       unawaited(
@@ -2363,14 +2358,12 @@ class _RideShellPageState extends State<RideShellPage>
         case -2:
           if (page + 1 < pageCount) {
             page++;
-            readPage = true;
           } else {
             await _voice.speak('C\'est la dernière page.');
           }
         case -3:
           if (page > 0) {
             page--;
-            readPage = true;
           } else {
             await _voice.speak('C\'est la première page.');
           }
