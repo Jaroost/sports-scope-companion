@@ -294,6 +294,26 @@ class NavigationWebController {
     }
   }
 
+  /// Réveil **automatique**, pour un virage que l'appli a vu venir — pas pour
+  /// un geste du cycliste. La page le tient pour l'un des siens (`sleepWake`,
+  /// `companionBridge.ts`) et se rendort une fois le virage passé.
+  /// [requestWake] passait pour un réveil manuel : la page ne se rendormait
+  /// plus jamais d'elle-même.
+  ///
+  /// Un site plus ancien que `sleepWake` retombe sur `sleepExit` : l'écran se
+  /// rallume encore, il ne se rendort simplement pas tout seul — le
+  /// comportement d'avant, jamais pire.
+  Future<void> requestAutoWake() async {
+    try {
+      await webView.runJavaScript(
+        'void ((c) => c?.sleepWake ? c.sleepWake() : c?.sleepExit?.())'
+        '(window.sportsScopeCompanion);',
+      );
+    } catch (e) {
+      debugPrint('[web] réveil auto ignoré : $e');
+    }
+  }
+
   /// Déclenche le téléchargement hors ligne du trajet affiché, depuis le menu
   /// natif — voir `OfflineMapNotifier` et `companionBridge.ts` côté Rails. Le
   /// téléchargement (tuiles, archive PMTiles) reste entièrement côté site :

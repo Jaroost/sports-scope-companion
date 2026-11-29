@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sports_scope_companion/recording/gps_fix.dart';
+import 'package:sports_scope_companion/ride/auto_return_policy.dart';
 import 'package:sports_scope_companion/ride/nearby_pois.dart';
 import 'package:sports_scope_companion/ride/poi_approach.dart';
 import 'package:sports_scope_companion/ride/radar_wake_policy.dart';
@@ -218,6 +219,21 @@ void main() {
 
       toastEnds();
       expect(screen.dimmed, isTrue);
+    });
+  });
+
+  group('réveil demandé par l\'appli', () {
+    // L'appli ne réveille la page que pour un virage, et en réveil
+    // automatique (`requestAutoWake`) : la page se rendort après le virage —
+    // décision testée côté site (`appWakeStep`, navAutoWake.test.ts).
+    test('pour un virage, oui', () {
+      expect(RideAlert.turn.wakesPage, isTrue);
+    });
+
+    test('hors-trace et arrivée, non : la page les montre sur son voile', () {
+      expect(RideAlert.offRoute.wakesPage, isFalse);
+      expect(RideAlert.arrival.wakesPage, isFalse);
+      expect(RideAlert.none.wakesPage, isFalse);
     });
   });
 }

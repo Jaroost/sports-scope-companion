@@ -1329,9 +1329,11 @@ class _RideShellPageState extends State<RideShellPage>
       // carte rendrait aussitôt le voile noir — au pire moment. La page se
       // réveille d'elle-même au virage qu'elle a vu venir, mais pas quand
       // l'alerte vient du chien de garde natif (elle s'est tue), ni quand
-      // l'appli la ramène avant elle. Idempotent côté site, sans effet sur un
-      // site plus ancien ; la luminosité suit par le message `screen`.
-      unawaited(_web?.requestWake());
+      // l'appli la ramène avant elle. **Automatique** et non manuel : la page
+      // se rendort après le virage, comme pour ses propres réveils. Sans effet
+      // sur une page déjà éveillée ; la luminosité suit par le message
+      // `screen`. Virage seulement : voir [RideAlert.wakesPage].
+      if (alert.wakesPage) unawaited(_web?.requestAutoWake());
     }
 
     // Un POI à portée s'annonce par un toast — sur les pages de données et les

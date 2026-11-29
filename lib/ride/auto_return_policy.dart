@@ -8,7 +8,21 @@ import 'nav_state.dart';
 /// Rien d'autre n'y a droit : le tableau de bord se consulte quand on l'a
 /// décidé, et une page arrachée des yeux sans raison est pire qu'une page qu'on
 /// ne regarde pas.
-enum RideAlert { none, turn, offRoute, arrival }
+enum RideAlert {
+  none,
+  turn,
+  offRoute,
+  arrival;
+
+  /// L'alerte doit-elle sortir la page de sa veille ?
+  ///
+  /// **Le virage seulement**, comme le fait la page elle-même : hors-trace et
+  /// arrivée s'affichent *sur* son voile (flèche de retour, « Arrivé »), et elle
+  /// ne s'en réveille jamais. Les réveiller d'ici n'y gagnait rien : un réveil
+  /// automatique serait rendormi au fix suivant (la page n'a pas de virage à
+  /// montrer), et un réveil manuel laissait l'écran allumé pour de bon.
+  bool get wakesPage => this == turn;
+}
 
 /// Traduit l'état de navigation en alerte.
 ///

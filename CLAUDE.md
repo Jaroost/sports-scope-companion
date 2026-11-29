@@ -1026,12 +1026,17 @@ paraît toujours. Chaque scénario est rejoué dans
 `test/sleep_wake_scenarios_test.dart` ; la décision du virage l'est dans
 `navAutoWake.test.ts` (dépôt Rails).
 
-**Piège connu, non corrigé** : au front d'une alerte, la coquille appelle
-`requestWake()`, que le site traite comme un réveil **manuel**
-(`toggleScreenOffManual` remet `autoWoken` à faux). Sans effet dans le cas
-normal, où le site s'est déjà réveillé avant d'envoyer `nav`. Mais quand c'est
-le chien de garde natif qui voit le virage, ou sur un hors-tracé en veille,
-l'écran rallumé **ne se rendort plus** de lui-même.
+**Le réveil demandé par l'appli est automatique, et pour un virage seulement.**
+Au front d'une alerte, la coquille ramène sur la carte, dont la demande de
+veille est retenue : sans réveil, on y retrouverait le voile noir. Elle appelle
+`requestAutoWake()` → `sleepWake` côté pont → `appWakeStep` (`navAutoWake.ts`),
+qui pose `autoWoken` : la page se rendort après le virage comme pour ses
+propres réveils. Passer par `requestWake()`/`sleepExit` (réveil **manuel**,
+réservé aux gestes du cycliste) laissait l'écran allumé pour de bon — dans le
+cas du chien de garde natif surtout. Hors-trace et arrivée ne réveillent pas
+(`RideAlert.wakesPage`) : la page les affiche sur son voile et ne s'en réveille
+jamais elle-même. Un site plus ancien que `sleepWake` retombe sur `sleepExit`.
+**Les deux dépôts** sont liés là-dessus.
 
 ### Sans carte, plus de veille du tout
 
