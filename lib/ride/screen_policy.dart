@@ -36,6 +36,11 @@ class ScreenPolicy {
   /// page dédiée.
   bool _reminderAwake = false;
 
+  /// Encore un canal séparé : le toast d'approche d'un POI rallume l'écran le
+  /// temps de se lire (`RideShellPage._showPoiToast` tient le délai), sans que
+  /// la page ait renoncé à sa veille — elle reprend dès qu'il s'efface.
+  bool _poiAwake = false;
+
   bool _dimmed = false;
 
   /// L'écran doit-il être assombri, tout compte fait ?
@@ -45,8 +50,9 @@ class ScreenPolicy {
   /// appui long de l'appli elle-même a été retirée des autres pages.
   bool get _asleep => _requested && _onMap;
 
-  /// La page est-elle endormie, que le radar l'ait rallumée ou non ? C'est la
-  /// condition d'un réveil volontaire de l'appli (POI à proximité).
+  /// La page est-elle endormie, que le radar l'ait rallumée ou non ? C'est ce
+  /// qui fait poser le voile d'une carte logée dans une grille, et paraître le
+  /// toast d'un POI sur la carte.
   bool get asleep => _asleep;
 
   /// La veille est-elle interrompue par le radar, et par lui seul ? C'est ce qui
@@ -85,6 +91,13 @@ class ScreenPolicy {
     return _settle();
   }
 
+  /// Le toast d'un POI réveille l'écran, ou rend la veille — même mécanique
+  /// que [reminderAwake], canal séparé.
+  bool poiAwake(bool awake) {
+    _poiAwake = awake;
+    return _settle();
+  }
+
   /// Le cycliste a changé de page.
   bool movedTo({required bool onMap}) {
     _onMap = onMap;
@@ -102,7 +115,11 @@ class ScreenPolicy {
   /// Rend vrai quand l'état effectif vient de changer — la coquille n'appelle le
   /// réglage de luminosité que sur les transitions, pas à chaque message.
   bool _settle() {
-    final next = _asleep && !_radarAwake && !_batteryAwake && !_reminderAwake;
+    final next = _asleep &&
+        !_radarAwake &&
+        !_batteryAwake &&
+        !_reminderAwake &&
+        !_poiAwake;
     if (next == _dimmed) return false;
     _dimmed = next;
     return true;

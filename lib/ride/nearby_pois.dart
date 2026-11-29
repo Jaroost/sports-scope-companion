@@ -46,10 +46,24 @@ class NearbyPoi {
 /// défaut.
 @immutable
 class NearbyPois {
-  const NearbyPois({required this.pois, required this.filter});
+  const NearbyPois({
+    required this.pois,
+    required this.filter,
+    this.alertM = defaultAlertM,
+  });
 
   final List<NearbyPoi> pois;
   final Map<String, bool> filter;
+
+  /// Le rayon d'alerte POI du compte (`points_of_interest.alert_m`), celui de la
+  /// notification de la page : le toast d'approche s'y tient, pour qu'un même
+  /// lieu ne s'annonce pas à deux distances différentes. `0` (ou moins) coupe
+  /// le toast, comme il coupe la notification du site.
+  final double alertM;
+
+  /// Le défaut du site (`userPreferences.ts`), pour un site plus ancien que ce
+  /// champ : on reprend sa valeur plutôt que d'en inventer une.
+  static const defaultAlertM = 100.0;
 
   static const empty = NearbyPois(pois: [], filter: {});
 
@@ -73,7 +87,12 @@ class NearbyPois {
       });
     }
 
-    return NearbyPois(pois: pois, filter: filter);
+    final alertM = json['alert_m'];
+    return NearbyPois(
+      pois: pois,
+      filter: filter,
+      alertM: alertM is num ? alertM.toDouble() : defaultAlertM,
+    );
   }
 }
 

@@ -869,6 +869,31 @@ normale : un profil qui n'a jamais touché ce réglage n'en affiche aucun.
   `RideRecorder.recorded`. Il fonctionne donc aussi bien sur un profil
   home-trainer sans carte que sur une sortie route.
 
+### Le toast d'approche d'un POI
+
+`PoiApproach` (`ride/poi_approach.dart`, pur) lit les POI que la page publie
+(message `pois`) et rend le plus proche de ceux qui viennent d'entrer dans le
+rayon — **une impulsion par POI**, tous ceux du rayon retenus d'un coup. **Le
+rayon est celui du site** (`points_of_interest.alert_m`, champ `alert_m` du
+message `pois`, `NearbyPois.alertM`) : le toast et la notification de la page
+tombent à la même distance, et `0` les coupe tous les deux. Un site plus ancien
+que ce champ donne son défaut, 100 m. **Les deux dépôts** sont liés là-dessus. La coquille en fait un toast de 5 s en haut de l'écran
+(`PoiApproachToast`) : icône et liseré de la catégorie, nom, distance.
+
+- **Un POI ne réveille plus la page web.** Il appelait `requestWake()` : une
+  boulangerie défaisait la veille que le cycliste venait de demander.
+- **En veille, le toast rallume l'écran le temps de son affichage**, par un
+  canal à lui de `ScreenPolicy` (`poiAwake`, même mécanique que
+  `reminderAwake`) : le voile de la page reste posé, le toast passe par-dessus,
+  et l'écran retombe à 1 % quand il s'efface.
+- **Pas de toast sur la carte plein écran éveillée** : la page y a déjà sa
+  notification POI (son, vibration, bandeau). Une carte **posée dans une
+  grille** a le toast, éveillée ou non : le bandeau du site y reste enfermé dans
+  la case, petit ou rogné (`showsToast(mapFullScreen: _onMap && !_mapHosted)`). `update` tourne quand même à chaque tic, pour qu'un
+  POI dépassé sur la carte ne s'annonce pas en retard sur une page de données.
+- Comme le chien de garde du retour auto, la position vient de
+  `recorder.lastFix` : **hors enregistrement, pas de toast**.
+
 ### Les sons de col
 
 `start.wav` à l'entrée d'un col, `end.wav` à la sortie — `ClimbAlertPlayer`
@@ -961,6 +986,52 @@ dans les deux cas où il est déjà sûr de perdre :
 
 Le prix est de ~150 ms ajoutées à l'appui long du site : il faut que l'appli
 renonce avant que le site puisse commencer à compter.
+
+### Les sorties de veille, scénario par scénario
+
+Une seule règle : **rallumer le temps de l'événement, puis rendre la veille
+sans que la page ait à la redemander**. Trois sources rallument, chacune par
+son propre chemin :
+
+| Source | Qui décide | Comment |
+|---|---|---|
+| véhicule | appli (`RadarWakePolicy`, maintien `radar.wake_hold_s`, 5 s) | canal `radarAwake` de `ScreenPolicy` — le site reste endormi |
+| POI | appli (`PoiApproach`, rayon `points_of_interest.alert_m` du site) | toast 5 s + canal `poiAwake` — le site reste endormi |
+| virage | **site** (`autoWakeStep`, `navAutoWake.ts`) | la page sort de veille (`pageRequested(false)`), puis s'y remet |
+
+Les canaux de l'appli se composent par un « et » dans `ScreenPolicy._settle` :
+l'écran ne retombe à 1 % que quand **tous** sont éteints **et** que la page
+demande toujours sa veille.
+
+1. **Véhicule** : la page radar (`RadarWakePage`) paraît sur fond noir. Plus de
+   voiture : « Voie libre » pendant le maintien, puis 1 %.
+2. **POI** : le toast (`PoiApproachToast`) paraît par-dessus le voile du site,
+   l'écran se rallume, puis retombe à 1 % quand le toast s'efface. Un POI ne
+   s'annonce qu'une fois ; `alert_m` à 0 coupe toast et réveil.
+3. **Virage** : la page sort de veille à « near » et se rendort quand plus aucun
+   virage n'est proche (ni near ni now). Un réveil **manuel** n'est jamais
+   rendormi par un virage.
+4. **Véhicule + virage** : le virage réveille la page, donc la page radar
+   s'efface (`radarWake` exige la veille) — la carte montre le virage et les
+   voitures sur le côté (cadre, gouttières, mètres de l'encoche, si
+   `radar.overlay`). Retour à 1 % quand **les deux** sont finis : virage fini
+   d'abord → la page radar revient jusqu'à la voie libre ; voiture partie
+   d'abord → la carte reste jusqu'à la fin du virage.
+5. **Véhicule + POI** : page radar et toast ensemble (le toast au-dessus).
+   Retour à 1 % quand **les deux** sont finis, dans un ordre ou dans l'autre.
+
+Sur la carte **plein écran éveillée**, pas de toast POI : la page y a sa
+notification (`PoiApproach.showsToast`) ; sur une carte en grille, le toast
+paraît toujours. Chaque scénario est rejoué dans
+`test/sleep_wake_scenarios_test.dart` ; la décision du virage l'est dans
+`navAutoWake.test.ts` (dépôt Rails).
+
+**Piège connu, non corrigé** : au front d'une alerte, la coquille appelle
+`requestWake()`, que le site traite comme un réveil **manuel**
+(`toggleScreenOffManual` remet `autoWoken` à faux). Sans effet dans le cas
+normal, où le site s'est déjà réveillé avant d'envoyer `nav`. Mais quand c'est
+le chien de garde natif qui voit le virage, ou sur un hors-tracé en veille,
+l'écran rallumé **ne se rendort plus** de lui-même.
 
 ### Sans carte, plus de veille du tout
 
@@ -1105,6 +1176,10 @@ sans baromètre se comporte exactement comme avant.
   seulement en mode suivi — carte déplacée à la main, seule la flèche s'oriente,
   « Recentrer » réactive la rotation. `updateBearing` garde sa branche forcée
   comme filet entre deux `watch`.
+  **Sur une carte posée dans une grille**, la pastille suit la case carte
+  (`_mapHole`, coin haut gauche) au lieu du coin de l'écran, qui est celui de
+  l'en-tête de la grille : sans elle, on perdait le seul moyen de forcer la
+  boussole. Elle n'y paraît qu'une fois la case mesurée.
 
 ## Ajouter un capteur BLE
 

@@ -74,6 +74,7 @@ import 'widgets/map_hole.dart';
 import 'widgets/climb_profile_overlay.dart';
 import 'widgets/button_set_toast.dart';
 import 'widgets/lap_started_toast.dart';
+import 'widgets/poi_approach_toast.dart';
 import 'widgets/map_edge_handle.dart';
 import 'widgets/map_swipe_zone.dart';
 import 'voice_command.dart';
@@ -785,6 +786,16 @@ class _RideShellPageState extends State<RideShellPage>
 
   Timer? _lapToastTimer;
 
+  /// Le POI dont le toast d'approche est à l'écran, `null` = rien — voir
+  /// [_showPoiToast].
+  final _poiToast = ValueNotifier<PoiArrival?>(null);
+
+  /// Plus long que le toast de tour : un nom de lieu se lit moins vite qu'un
+  /// numéro, et on l'apprend en roulant, sans l'avoir déclenché soi-même.
+  static const _poiToastDuration = Duration(seconds: 5);
+
+  Timer? _poiToastTimer;
+
   /// Le set de commandes en cours (voir [ButtonSet]) : c'est lui qui dit ce
   /// que les touches Di2 et de la télécommande déclenchent. Remis au premier à
   /// chaque sortie — rien n'est persisté. Un `ValueNotifier` parce que les
@@ -1257,6 +1268,25 @@ class _RideShellPageState extends State<RideShellPage>
     });
   }
 
+  /// Pas sur la carte plein écran éveillée : voir [PoiApproach.showsToast].
+  ///
+  /// En veille, en revanche, le bandeau du site est sous 1 % de
+  /// rétroéclairage : le toast rallume l'écran le temps de se lire, par un
+  /// canal à lui de [ScreenPolicy]. La demande de veille de la page n'est pas
+  /// touchée — son voile reste posé, le toast passe par-dessus, et l'écran
+  /// retombe à 1 % dès qu'il s'efface. Un second POI pendant l'affichage
+  /// prolonge le délai.
+  void _showPoiToast(PoiArrival arrival) {
+    _poiToastTimer?.cancel();
+    _poiToast.value = arrival;
+    _applyScreen(_screenPolicy.poiAwake(true));
+    _poiToastTimer = Timer(_poiToastDuration, () {
+      if (!mounted) return;
+      _poiToast.value = null;
+      _applyScreen(_screenPolicy.poiAwake(false));
+    });
+  }
+
   /// Faut-il ramener le cycliste sur la carte, ou lui rendre sa page ?
   ///
   /// Sans carte dans le profil, [AutoReturnPolicy] est inerte et rend toujours
@@ -1304,15 +1334,25 @@ class _RideShellPageState extends State<RideShellPage>
       unawaited(_web?.requestWake());
     }
 
-    // Un POI à portée rallume l'écran endormi : la carte est déjà dessous, c'est
-    // elle qu'on veut voir. Seulement **endormi sur la carte** (`asleep`) — sur
-    // une page de données le cycliste lit déjà quelque chose, on ne le lui
-    // retire pas. `update` est appelé dans tous les cas : voir [PoiApproach].
-    final poiNear = _poiApproach.update(
+    // Un POI à portée s'annonce par un toast — sur les pages de données et les
+    // grilles, et sur la carte plein écran seulement en veille (voir
+    // [PoiApproach.showsToast]). `update` est appelé à chaque tic, même quand
+    // le toast ne paraît pas : un POI dépassé sur la carte éveillée ne doit pas
+    // s'annoncer en retard en passant sur une page de données, au beau milieu
+    // de sa zone. Voir [PoiApproach].
+    final nearbyPois = _nearbyPois.value;
+    final poiArrival = _poiApproach.update(
       fix: widget.recorder.lastFix,
-      pois: _nearbyPois.value.pois,
+      pois: nearbyPois.pois,
+      radiusM: nearbyPois.alertM,
     );
-    if (poiNear && _screenPolicy.asleep) unawaited(_web?.requestWake());
+    if (poiArrival != null &&
+        PoiApproach.showsToast(
+          mapFullScreen: _onMap && !_mapHosted,
+          asleep: _screenPolicy.asleep,
+        )) {
+      _showPoiToast(poiArrival);
+    }
 
     final decision = _autoReturn.update(
       now: now,
@@ -2676,6 +2716,8 @@ class _RideShellPageState extends State<RideShellPage>
     widget.recorder.lapStarted.removeListener(_onLapStarted);
     _lapToastTimer?.cancel();
     _lapToast.dispose();
+    _poiToastTimer?.cancel();
+    _poiToast.dispose();
     _buttonSetToastTimer?.cancel();
     _buttonSetToast.dispose();
     _currentButtonSet.dispose();
@@ -3192,28 +3234,21 @@ class _RideShellPageState extends State<RideShellPage>
             // occupe déjà le coin droit) : cap mesuré, et bouton pour forcer
             // sa priorité sur la course GPS — utile sous un couvert
             // forestier (voir `RiderCompass.forced`).
-            // Pas sur une carte en case : le coin est celui de l'en-tête de
-            // la page, pas de la carte.
-            if (_onMap && !_mapHosted)
+            // Sur une carte en case, la pastille suit la case : le coin de
+            // l'écran est celui de l'en-tête de la grille, pas de la carte, et
+            // sans elle le cycliste perdait le seul moyen de forcer la
+            // boussole. Pas de `SafeArea` alors : la case est déjà posée sous
+            // l'encoche par la grille.
+            if (_onMap && (!_mapHosted || _mapHole != null))
               Positioned(
                 key: const ValueKey('boussole'),
-                top: 8,
-                left: 8,
+                top: (_mapHosted ? _mapHole!.top : 0) + 8,
+                left: (_mapHosted ? _mapHole!.left : 0) + 8,
                 child: SafeArea(
                   bottom: false,
-                  child: ValueListenableBuilder<(double, bool)?>(
-                    valueListenable: _compassReading,
-                    builder: (context, reading, _) {
-                      if (reading == null) return const SizedBox.shrink();
-                      final (heading, trusted) = reading;
-                      return CompassBadge(
-                        headingDeg: heading,
-                        trusted: trusted,
-                        forced: widget.compass?.forced ?? false,
-                        onTap: _toggleCompassForced,
-                      );
-                    },
-                  ),
+                  top: !_mapHosted,
+                  left: !_mapHosted,
+                  child: _compassBadge(),
                 ),
               ),
             // La veille par appui long n'existe plus que sur la carte, où
@@ -3323,6 +3358,17 @@ class _RideShellPageState extends State<RideShellPage>
                     : LapStartedToast(label: label),
               ),
             ),
+            // Le toast d'approche d'un POI : en haut, le bas étant au bandeau
+            // de mesures — voir _showPoiToast.
+            Positioned.fill(
+              key: const ValueKey('toast-poi'),
+              child: ValueListenableBuilder<PoiArrival?>(
+                valueListenable: _poiToast,
+                builder: (context, arrival, _) => arrival == null
+                    ? const SizedBox.shrink()
+                    : PoiApproachToast(arrival: arrival),
+              ),
+            ),
             // L'annonce du set de commandes sélectionné — voir _nextButtonSet.
             Positioned.fill(
               key: const ValueKey('toast-set-commandes'),
@@ -3416,6 +3462,23 @@ class _RideShellPageState extends State<RideShellPage>
       // n'auraient que « non » à répondre (`onClearRoute`, `onDownloadOffline`).
       onHidePage: _canHide(page) ? () => _hidePage(page) : null,
       onMapHole: page.hostsMap ? _onMapHole : null,
+    );
+  }
+
+  /// La pastille de boussole : cap mesuré, et bouton pour forcer sa priorité.
+  Widget _compassBadge() {
+    return ValueListenableBuilder<(double, bool)?>(
+      valueListenable: _compassReading,
+      builder: (context, reading, _) {
+        if (reading == null) return const SizedBox.shrink();
+        final (heading, trusted) = reading;
+        return CompassBadge(
+          headingDeg: heading,
+          trusted: trusted,
+          forced: widget.compass?.forced ?? false,
+          onTap: _toggleCompassForced,
+        );
+      },
     );
   }
 
