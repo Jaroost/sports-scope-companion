@@ -4,6 +4,51 @@ import '../../dashboard/dashboard_block.dart';
 import '../../recording/ride_recorder.dart';
 import 'action_button.dart';
 
+/// Détache le programme actif de [recorder] après confirmation — seul chemin
+/// pour le retirer, partagé par [ToggleWorkoutControl] (tableau de bord,
+/// bandeau, encoche) et le menu ⋮ (`RideShellPage._stopWorkout`).
+///
+/// Même raison que le retrait de l'itinéraire (`RideShellPage._clearRoute`) :
+/// c'est sans retour. Rechoisir le même programme le redémarre à son premier
+/// bloc ([RideRecorder.startWorkout] compte depuis cet instant), et un bouton
+/// posé dans une case de grille se touche par mégarde en roulant. Choisir, en
+/// revanche, passe déjà par une feuille : pas de confirmation de ce côté-là.
+///
+/// Rend `true` si le programme a été retiré.
+Future<bool> confirmStopWorkout(BuildContext context, RideRecorder recorder) async {
+  final program = recorder.activeWorkout;
+  if (program == null) return false;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Retirer l\'entraînement ?'),
+      content: Text(
+        '« ${program.name} » s\'arrête ici. La sortie et l\'enregistrement '
+        'continuent, les tours déjà faits restent. Le reprendre repartira du '
+        'premier bloc.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Retirer'),
+        ),
+      ],
+    ),
+  );
+
+  // Le programme a pu changer pendant que la boîte était ouverte (fin
+  // naturelle, remplacement depuis un autre écran) : on ne retire que celui
+  // qu'on a nommé, jamais son successeur.
+  if (confirmed != true || recorder.activeWorkout != program) return false;
+  recorder.stopWorkout();
+  return true;
+}
+
 /// Démarrer un programme d'entraînement, ou détacher celui qui tourne —
 /// combinés en un seul bouton, même principe que [RouteControl] pour la
 /// navigation : [recorder] dit ce qui est déjà en cours, le bouton pose donc
@@ -51,7 +96,7 @@ class ToggleWorkoutControl extends StatelessWidget {
               barred: true,
               label: 'Retirer l\'entraînement',
               compact: compact,
-              onPressed: recorder.stopWorkout,
+              onPressed: () => confirmStopWorkout(context, recorder),
               color: color,
               textColor: textColor,
             )

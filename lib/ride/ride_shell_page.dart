@@ -38,6 +38,7 @@ import 'auto_return_policy.dart';
 import 'battery_alert_sound.dart';
 import 'battery_status.dart';
 import 'blocks/bell_player.dart';
+import 'blocks/toggle_workout_block.dart';
 import 'climb_alert_sound.dart';
 import 'climb_edge_policy.dart';
 import 'climb_debug_data.dart';
@@ -2054,8 +2055,9 @@ class _RideShellPageState extends State<RideShellPage>
   }
 
   /// Détacher le programme actif, sans arrêter la sortie ni l'enregistrement
-  /// — les tours déjà ouverts restent lisibles sur une page Tours.
-  void _stopWorkout() => widget.recorder.stopWorkout();
+  /// — les tours déjà ouverts restent lisibles sur une page Tours. Avec
+  /// confirmation, voir [confirmStopWorkout].
+  Future<void> _stopWorkout() => confirmStopWorkout(context, widget.recorder);
 
   /// Calibrer le capteur de puissance sans quitter la sortie.
   ///
