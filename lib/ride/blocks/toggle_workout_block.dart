@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../dashboard/dashboard_block.dart';
 import '../../recording/ride_recorder.dart';
+import '../../ui/swipe_confirm.dart';
 import 'action_button.dart';
 
 /// Détache le programme actif de [recorder] après confirmation — seul chemin
@@ -21,23 +22,27 @@ Future<bool> confirmStopWorkout(BuildContext context, RideRecorder recorder) asy
 
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Retirer l\'entraînement ?'),
-      content: Text(
-        '« ${program.name} » s\'arrête ici. La sortie et l\'enregistrement '
-        'continuent, les tours déjà faits restent. Le reprendre repartira du '
-        'premier bloc.',
+    builder: (context) => SwipeConfirm(
+      onConfirm: () => Navigator.of(context).pop(true),
+      onCancel: () => Navigator.of(context).pop(false),
+      child: AlertDialog(
+        title: const Text('Retirer l\'entraînement ?'),
+        content: Text(
+          '« ${program.name} » s\'arrête ici. La sortie et l\'enregistrement '
+          'continuent, les tours déjà faits restent. Le reprendre repartira du '
+          'premier bloc.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Retirer'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Retirer'),
-        ),
-      ],
     ),
   );
 

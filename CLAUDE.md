@@ -1370,6 +1370,19 @@ empêche les deux jaunes de fusionner en une seule tache.
   (`debugPrint`, avec un préfixe entre crochets : `[hub]`, `[profil]`).
 - Une mesure absente s'affiche **`—`, jamais `0`** : un zéro se lit comme une
   mesure. Même règle dans `MetricTile` et dans le bandeau.
+- **Toute boîte de confirmation se tranche aussi d'un glissé** : à droite on
+  accepte, à gauche on annule (`SwipeConfirm`, `ui/swipe_confirm.dart`, posé
+  autour de l'`AlertDialog`). Viser un bouton au guidon rate sur un cahot ; un
+  glissé franc se fait gants aux mains, n'importe où sur l'écran (le détecteur
+  couvre la zone plein écran du `Dialog`, `translucent` pour laisser le tap à la
+  barrière). La boîte suit le doigt, un glissé trop court ne décide rien. Un
+  côté sans action (`null`) résiste — le popup vocal tant qu'aucun lieu n'est
+  proposé, la calibration pendant la mesure. `SwipeConfirm` pose aussi des
+  **tailles lisibles en roulant** (titre 28, texte 21, boutons 20 sur 56 px de
+  haut), par le thème du dialogue et non par `textScaler` — qui ferait déborder
+  les molettes du minuteur. Une nouvelle confirmation doit en
+  être enveloppée elle aussi. Exclus exprès : les boîtes à saisie (renommer —
+  le glissé y déplace le curseur) et les listes de choix (sport, fond de carte).
 - Les tests sont de vrais tests unitaires sur la logique (décodeurs, agrégats,
   écriture `.fit`, gestes, machines à états), sans mock de plateforme. Dans un
   `testWidgets`, le temps est simulé : **une vraie entrée-sortie disque doit

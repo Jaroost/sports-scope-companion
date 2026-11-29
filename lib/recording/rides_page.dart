@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../account/rider_profile_store.dart';
 import '../ui/formats.dart';
+import '../ui/swipe_confirm.dart';
 import 'fit_writer.dart';
 import 'ride_detail_page.dart';
 import 'ride_recorder.dart';
@@ -97,23 +98,27 @@ class _RidesPageState extends State<RidesPage> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(count > 1
-            ? 'Supprimer $count sorties ?'
-            : 'Supprimer la sortie ?'),
-        content: Text(
-          '$count $noun $verb. Pense à exporter celles qui comptent avant.',
+      builder: (dialogContext) => SwipeConfirm(
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        child: AlertDialog(
+          title: Text(count > 1
+              ? 'Supprimer $count sorties ?'
+              : 'Supprimer la sortie ?'),
+          content: Text(
+            '$count $noun $verb. Pense à exporter celles qui comptent avant.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Supprimer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Supprimer'),
-          ),
-        ],
       ),
     );
     if (confirmed != true) return;
@@ -235,22 +240,26 @@ class _RidesPageState extends State<RidesPage> {
   Future<void> _delete(RideSession session) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Supprimer la sortie ?'),
-        content: Text(
-          'La trace du ${formatDateTime(session.startedAt)} sera perdue. '
-          'Pense à l\'exporter d\'abord si elle compte.',
+      builder: (dialogContext) => SwipeConfirm(
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        child: AlertDialog(
+          title: const Text('Supprimer la sortie ?'),
+          content: Text(
+            'La trace du ${formatDateTime(session.startedAt)} sera perdue. '
+            'Pense à l\'exporter d\'abord si elle compte.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Supprimer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Supprimer'),
-          ),
-        ],
       ),
     );
     if (confirmed != true) return;
@@ -270,22 +279,26 @@ class _RidesPageState extends State<RidesPage> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Supprimer toutes les sorties ?'),
-        content: Text(
-          '$count $noun $verb. Pense à exporter celles qui comptent avant.'
-          '${keepsActive ? '\n\nLa sortie en cours n\'est pas concernée.' : ''}',
+      builder: (dialogContext) => SwipeConfirm(
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        child: AlertDialog(
+          title: const Text('Supprimer toutes les sorties ?'),
+          content: Text(
+            '$count $noun $verb. Pense à exporter celles qui comptent avant.'
+            '${keepsActive ? '\n\nLa sortie en cours n\'est pas concernée.' : ''}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Tout supprimer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Tout supprimer'),
-          ),
-        ],
       ),
     );
     if (confirmed != true) return;

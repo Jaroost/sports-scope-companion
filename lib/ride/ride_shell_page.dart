@@ -34,6 +34,7 @@ import '../training_program/workout_picker_sheet.dart';
 import '../ui/map_style_picker.dart';
 import '../ui/offline_download_dialog.dart';
 import '../ui/power_calibration_dialog.dart';
+import '../ui/swipe_confirm.dart';
 import 'auto_return_policy.dart';
 import 'battery_alert_sound.dart';
 import 'battery_status.dart';
@@ -1687,22 +1688,26 @@ class _RideShellPageState extends State<RideShellPage>
   Future<void> _clearRoute() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Retirer l\'itinéraire ?'),
-        content: const Text(
-          'La carte et la position restent. La progression sur le tracé, elle, '
-          'est perdue : le reprendre repartira du début.',
+      builder: (context) => SwipeConfirm(
+        onConfirm: () => Navigator.of(context).pop(true),
+        onCancel: () => Navigator.of(context).pop(false),
+        child: AlertDialog(
+          title: const Text('Retirer l\'itinéraire ?'),
+          content: const Text(
+            'La carte et la position restent. La progression sur le tracé, elle, '
+            'est perdue : le reprendre repartira du début.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Retirer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Retirer'),
-          ),
-        ],
       ),
     );
 
@@ -1747,52 +1752,60 @@ class _RideShellPageState extends State<RideShellPage>
       barrierDismissible: false,
       builder: (_) => PopScope(
         canPop: false,
-        child: AlertDialog(
-          icon: const Icon(Icons.mic),
-          title: ValueListenableBuilder<String>(
-            valueListenable: _voiceTitle,
-            builder: (_, title, __) => Text(title, textAlign: TextAlign.center),
+        // Glissé à gauche = « Annuler », à tout moment de l'échange ; à droite =
+        // « Y aller », seulement une fois un lieu proposé — avant, il n'y a rien
+        // à accepter, et la boîte résiste au lieu de promettre.
+        child: ValueListenableBuilder<String?>(
+          valueListenable: _voiceChoice,
+          builder: (_, choice, dialog) => SwipeConfirm(
+            onCancel: _abortVoice,
+            onConfirm: choice == null ? null : _acceptVoiceChoice,
+            child: dialog!,
           ),
-          content: ValueListenableBuilder<String>(
-            valueListenable: _voice.heard,
-            builder: (_, heard, __) => ValueListenableBuilder<String?>(
-              valueListenable: _voiceChoice,
-              builder: (_, choice, __) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (choice != null) ...[
-                    Text(choice,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 12),
+          child: AlertDialog(
+            icon: const Icon(Icons.mic),
+            title: ValueListenableBuilder<String>(
+              valueListenable: _voiceTitle,
+              builder: (_, title, __) => Text(title, textAlign: TextAlign.center),
+            ),
+            content: ValueListenableBuilder<String>(
+              valueListenable: _voice.heard,
+              builder: (_, heard, __) => ValueListenableBuilder<String?>(
+                valueListenable: _voiceChoice,
+                builder: (_, choice, __) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (choice != null) ...[
+                      Text(choice,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
+                    ],
+                    // L'espace réservé garde la hauteur du popup stable : sans lui
+                    // il se redimensionnerait à chaque mot compris.
+                    Text(
+                      heard.isEmpty ? '…' : '« $heard »',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
                   ],
-                  // L'espace réservé garde la hauteur du popup stable : sans lui
-                  // il se redimensionnerait à chaque mot compris.
-                  Text(
-                    heard.isEmpty ? '…' : '« $heard »',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(onPressed: _abortVoice, child: const Text('Annuler')),
+              ValueListenableBuilder<String?>(
+                valueListenable: _voiceChoice,
+                builder: (_, choice, __) => choice == null
+                    ? const SizedBox.shrink()
+                    : FilledButton(
+                        onPressed: _acceptVoiceChoice,
+                        child: const Text('Y aller'),
+                      ),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: _abortVoice, child: const Text('Annuler')),
-            ValueListenableBuilder<String?>(
-              valueListenable: _voiceChoice,
-              builder: (_, choice, __) => choice == null
-                  ? const SizedBox.shrink()
-                  : FilledButton(
-                      onPressed: () {
-                        if (_voiceAnswer case final a? when !a.isCompleted) {
-                          a.complete(true);
-                        }
-                      },
-                      child: const Text('Y aller'),
-                    ),
-            ),
-          ],
         ),
       ),
     ).whenComplete(() => _voicePopupOpen = false));
@@ -1803,6 +1816,11 @@ class _RideShellPageState extends State<RideShellPage>
       Navigator.of(context, rootNavigator: true).pop();
     }
     _voicePopupOpen = false;
+  }
+
+  /// « Y aller » (bouton ou glissé à droite) : accepte le lieu proposé.
+  void _acceptVoiceChoice() {
+    if (_voiceAnswer case final a? when !a.isCompleted) a.complete(true);
   }
 
   /// « Annuler » : coupe micro et voix, refuse la confirmation en cours, et

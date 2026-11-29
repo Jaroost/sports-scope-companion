@@ -4,6 +4,7 @@ import '../ble/power_calibration.dart';
 import '../ble/sensor_connection.dart';
 import '../ble/sensor_hub.dart';
 import '../ble/sensor_profile.dart';
+import 'swipe_confirm.dart';
 
 /// Ce que la boîte de dialogue déclenche. Une fonction et pas une connexion :
 /// la calibration se teste alors sans Bluetooth, et c'est la seule façon de
@@ -129,64 +130,70 @@ class _PowerCalibrationDialogState extends State<PowerCalibrationDialog> {
   Widget build(BuildContext context) {
     final result = _result;
 
-    return AlertDialog(
-      title: const Text('Calibrer la puissance'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.run == null)
-            Text(
-              widget.unavailable ??
-                  'Aucun capteur de puissance connecté. Réveille-le, puis '
-                      'réessaie.',
-            )
-          else ...[
-            Text(widget.sensorName.isEmpty
-                ? 'Capteur de puissance'
-                : widget.sensorName),
-            const SizedBox(height: 12),
-            // La consigne reste affichée pendant et après : c'est la cause
-            // numéro un des calibrations ratées, et on la relit en général
-            // *après* avoir vu l'échec.
-            const Text(
-              'Vélo à l\'arrêt et d\'aplomb, rien qui appuie sur les pédales — '
-              'ni pied, ni main. Ne touche pas au vélo pendant la mesure.',
-            ),
-            if (_running) ...[
-              const SizedBox(height: 20),
-              const Row(
-                children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 12),
-                  Expanded(child: Text('Mesure en cours…')),
-                ],
+    // Glissé à droite = « Calibrer » (ou « Recommencer »), à gauche = « Fermer ».
+    // Rien à droite tant qu'une mesure tourne : la relancer ne ferait rien.
+    return SwipeConfirm(
+      onConfirm: widget.run == null || _running ? null : _calibrate,
+      onCancel: () => Navigator.of(context).pop(),
+      child: AlertDialog(
+        title: const Text('Calibrer la puissance'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.run == null)
+              Text(
+                widget.unavailable ??
+                    'Aucun capteur de puissance connecté. Réveille-le, puis '
+                        'réessaie.',
+              )
+            else ...[
+              Text(widget.sensorName.isEmpty
+                  ? 'Capteur de puissance'
+                  : widget.sensorName),
+              const SizedBox(height: 12),
+              // La consigne reste affichée pendant et après : c'est la cause
+              // numéro un des calibrations ratées, et on la relit en général
+              // *après* avoir vu l'échec.
+              const Text(
+                'Vélo à l\'arrêt et d\'aplomb, rien qui appuie sur les pédales — '
+                'ni pied, ni main. Ne touche pas au vélo pendant la mesure.',
               ),
-            ],
-            if (result != null) ...[
-              const SizedBox(height: 20),
-              _resultLine(result),
+              if (_running) ...[
+                const SizedBox(height: 20),
+                const Row(
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Mesure en cours…')),
+                  ],
+                ),
+              ],
+              if (result != null) ...[
+                const SizedBox(height: 20),
+                _resultLine(result),
+              ],
             ],
           ],
+        ),
+        actions: [
+          TextButton(
+            // Fermer reste possible pendant la mesure : la calibration se fait
+            // dans le capteur, l'abandonner à l'écran ne l'interrompt pas.
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Fermer'),
+          ),
+          if (widget.run != null)
+            FilledButton(
+              onPressed: _running ? null : _calibrate,
+              child: Text(result == null ? 'Calibrer' : 'Recommencer'),
+            ),
         ],
       ),
-      actions: [
-        TextButton(
-          // Fermer reste possible pendant la mesure : la calibration se fait
-          // dans le capteur, l'abandonner à l'écran ne l'interrompt pas.
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fermer'),
-        ),
-        if (widget.run != null)
-          FilledButton(
-            onPressed: _running ? null : _calibrate,
-            child: Text(result == null ? 'Calibrer' : 'Recommencer'),
-          ),
-      ],
     );
   }
 

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../../dashboard/dashboard_block.dart';
 import '../../ui/formats.dart';
+import '../../ui/swipe_confirm.dart';
 import '../stopwatch_registry.dart';
 import 'block_card.dart';
 
@@ -302,48 +303,52 @@ class _TimerCardState extends State<TimerCard> {
     var picked = widget.controller.remaining;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        // Fond sombre explicite, celui des cartes : la dialogue héritait du
-        // blanc du thème, où les molettes blanches ne se lisaient plus.
-        backgroundColor: BlockCard.background,
-        title: const Text(
-          'Durée du minuteur',
-          style: TextStyle(color: Colors.white),
-        ),
-        content: SizedBox(
-          height: 180,
-          width: 280,
-          child: CupertinoTheme(
-            data: const CupertinoThemeData(
-              brightness: Brightness.dark,
-              textTheme: CupertinoTextThemeData(
-                pickerTextStyle: TextStyle(color: Colors.white, fontSize: 22),
-                dateTimePickerTextStyle: TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
+      builder: (context) => SwipeConfirm(
+        onConfirm: () => Navigator.pop(context, true),
+        onCancel: () => Navigator.pop(context, false),
+        child: AlertDialog(
+          // Fond sombre explicite, celui des cartes : la dialogue héritait du
+          // blanc du thème, où les molettes blanches ne se lisaient plus.
+          backgroundColor: BlockCard.background,
+          title: const Text(
+            'Durée du minuteur',
+            style: TextStyle(color: Colors.white),
+          ),
+          content: SizedBox(
+            height: 180,
+            width: 280,
+            child: CupertinoTheme(
+              data: const CupertinoThemeData(
+                brightness: Brightness.dark,
+                textTheme: CupertinoTextThemeData(
+                  pickerTextStyle: TextStyle(color: Colors.white, fontSize: 22),
+                  dateTimePickerTextStyle: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                  ),
                 ),
               ),
-            ),
-            child: CupertinoTimerPicker(
-              mode: CupertinoTimerPickerMode.ms,
-              initialTimerDuration: picked,
-              onTimerDurationChanged: (d) => picked = d,
+              child: CupertinoTimerPicker(
+                mode: CupertinoTimerPickerMode.ms,
+                initialTimerDuration: picked,
+                onTimerDurationChanged: (d) => picked = d,
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text(
+                'Annuler',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('OK'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text(
-              'Annuler',
-              style: TextStyle(color: Colors.white70),
-            ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('OK'),
-          ),
-        ],
       ),
     );
     if (ok == true) widget.controller.setDuration(picked);
