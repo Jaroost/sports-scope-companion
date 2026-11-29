@@ -425,6 +425,18 @@ class NavigationWebController {
     }
   }
 
+  /// « Recalcule l'itinéraire » dit : la page refait son détour hors-trace et
+  /// répond par `voice_reroute` (`result` : `done`, `on_route`, `no_route`,
+  /// `no_fix`, `busy`, `offline`, `failed`). Un site plus ancien ne répond pas,
+  /// c'est à l'appelant de borner l'attente.
+  Future<void> voiceReroute() async {
+    try {
+      await webView.runJavaScript('void (window.sportsScopeCompanion?.voiceReroute?.());');
+    } catch (e) {
+      debugPrint('[web] recalcul vocal ignoré : $e');
+    }
+  }
+
   /// Exécute un pas de caméra (zoom, déplacement, recentrage) — télécommande,
   /// Di2 et cases des bandes. Transitoire : jamais rejoué au rechargement de la
   /// page, un pas perdu n'a pas à être refait. `?.` sur l'objet ET la méthode,

@@ -230,6 +230,9 @@ class _RideShellPageState extends State<RideShellPage>
   /// réponse de la page en attente (`voice_place`). Un seul échange à la fois.
   final _voice = VoiceDestination();
   Completer<Map<dynamic, dynamic>>? _voicePlace;
+
+  /// La réponse de la page à « recalcule l'itinéraire » (`voice_reroute`).
+  Completer<Map<dynamic, dynamic>>? _voiceReroute;
   bool _voiceBusy = false;
 
   final _screen = ScreenDimmer();
@@ -1729,6 +1732,12 @@ class _RideShellPageState extends State<RideShellPage>
   /// Non nul = le bouton « Y aller » est affiché.
   final _voiceChoice = ValueNotifier<String?>(null);
 
+  /// Le libellé du bouton d'acceptation : « Y aller » pour une destination,
+  /// « Retirer » pour une annulation — un « Y aller » sous « Retirer
+  /// l'itinéraire ? » se lirait à contresens. Lu quand [_voiceChoice] change,
+  /// donc à poser avant lui.
+  String _voiceAcceptLabel = 'Y aller';
+
   /// La réponse attendue à la confirmation : « oui » dit **ou** tap sur « Y aller »,
   /// le premier qui arrive. Un « oui » seul est un mot très court que le moteur
   /// hors ligne ne remonte pas toujours (mesuré : `error_speech_timeout` sur une
@@ -1801,7 +1810,7 @@ class _RideShellPageState extends State<RideShellPage>
                     ? const SizedBox.shrink()
                     : FilledButton(
                         onPressed: _acceptVoiceChoice,
-                        child: const Text('Y aller'),
+                        child: Text(_voiceAcceptLabel),
                       ),
               ),
             ],
@@ -1888,12 +1897,14 @@ class _RideShellPageState extends State<RideShellPage>
     if (_screenPolicy.dimmed) unawaited(_web?.requestWake());
     _voiceBusy = true;
     _voiceAborted = false;
+    _voiceAcceptLabel = 'Y aller';
     _voiceChoice.value = null;
     _openVoicePopup();
     try {
       await body();
     } finally {
       _voicePlace = null;
+      _voiceReroute = null;
       _voiceAnswer = null;
       _voiceChoice.value = null;
       _voiceBusy = false;
@@ -2017,11 +2028,104 @@ class _RideShellPageState extends State<RideShellPage>
           }
           act = () => widget.recorder.markLap('default');
           ack = 'Nouveau tour.';
+        case CancelRouteVoiceCommand():
+          await _voiceCancelRoute();
+        case CancelWorkoutVoiceCommand():
+          await _voiceCancelWorkout();
+        case RerouteVoiceCommand():
+          await _voiceRerouteRoute();
       }
     });
     if (!mounted || act == null) return;
     act!();
     if (ack case final text?) await _voice.speak(text);
+  }
+
+  /// Une annulation dite : la même confirmation que la destination (« oui »
+  /// dit, tap ou glissé à droite), jamais d'effet sur la seule transcription.
+  /// Les deux boîtes du menu demandent confirmation parce que ce qu'on retire
+  /// ne se reprend pas là où on en était ; un mot mal entendu ne doit pas
+  /// pouvoir le faire à leur place.
+  Future<bool> _voiceConfirmCancel(String question, String subject) async {
+    _voiceTitle.value = question;
+    _voiceAcceptLabel = 'Retirer';
+    _voiceChoice.value = subject;
+    await _voice.speak(question);
+    if (_voiceStopped) return false;
+    if (!await _confirmDestination(subject)) {
+      if (!_voiceAborted && mounted) await _voiceSay('D\'accord, je laisse.');
+      return false;
+    }
+    return !_voiceStopped;
+  }
+
+  /// « Annule le guidage » : même effet que « Retirer l'itinéraire » du menu
+  /// ([_clearRoute]), confirmé à la voix au lieu de la boîte.
+  Future<void> _voiceCancelRoute() async {
+    if (_web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    // `onRoute` vient de la page : sans tracé suivi, `fresh=1` n'aurait rien à
+    // retirer, et dire « c'est fait » mentirait.
+    if (_nav.value?.onRoute != true) {
+      await _voiceSay('Aucun itinéraire en cours.');
+      return;
+    }
+    if (!await _voiceConfirmCancel('Retirer l\'itinéraire ?', 'Itinéraire')) return;
+    _openTarget(const NavigationTarget.free());
+    await _voiceSay('Itinéraire retiré.');
+  }
+
+  /// « Arrête l'entraînement » : même effet que [confirmStopWorkout].
+  Future<void> _voiceCancelWorkout() async {
+    final program = widget.recorder.activeWorkout;
+    if (program == null) {
+      await _voiceSay('Aucun entraînement en cours.');
+      return;
+    }
+    if (!await _voiceConfirmCancel('Retirer l\'entraînement ?', program.name)) return;
+    // Même garde que la boîte : le programme a pu finir ou changer pendant
+    // qu'on attendait le « oui », on ne retire jamais son successeur.
+    if (widget.recorder.activeWorkout != program) return;
+    widget.recorder.stopWorkout();
+    await _voiceSay('Entraînement retiré.');
+  }
+
+  /// « Recalcule l'itinéraire » : la page refait le détour vers le tracé, le
+  /// même que son bouton « Recalculer » hors-trace. Sans confirmation : rien
+  /// n'est perdu, le recalcul automatique fait la même chose de lui-même. La
+  /// page répond par `voice_reroute` pour que l'issue soit dite — en roulant
+  /// on ne regarde pas la carte pour savoir si ça a marché.
+  Future<void> _voiceRerouteRoute() async {
+    final web = _web;
+    if (web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    _voiceTitle.value = 'Recalcul…';
+    final pending = _voiceReroute = Completer<Map<dynamic, dynamic>>();
+    await web.voiceReroute();
+    // Borné comme la recherche de lieu : un site plus ancien ne répond pas.
+    final reply = await pending.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => const {'result': 'timeout'},
+    );
+    if (_voiceStopped) return;
+    final text = switch (reply['result']) {
+      'done' => 'Itinéraire recalculé.',
+      'on_route' => 'Vous êtes sur le tracé.',
+      'no_route' => 'Aucun itinéraire en cours.',
+      'no_fix' => 'Pas de position GPS.',
+      'busy' => 'Recalcul déjà en cours.',
+      'offline' => 'Pas de réseau pour recalculer.',
+      'timeout' => 'Le site ne répond pas au recalcul vocal.',
+      _ => 'Le recalcul a échoué.',
+    };
+    await _voiceSay(text);
+    if (reply['result'] == 'done' || reply['result'] == 'busy') {
+      if (_mapPage case final page?) _goToPage(page);
+    }
   }
 
   /// La feuille « POI à proximité » : les cases de catégories (elles pilotent la
@@ -2670,6 +2774,10 @@ class _RideShellPageState extends State<RideShellPage>
         _routeClimbs.accept(message);
       case 'route_profile':
         _routeProfile.accept(message);
+      case 'voice_reroute':
+        if (_voiceReroute case final pending? when !pending.isCompleted) {
+          pending.complete(message);
+        }
       case 'voice_place':
         if (_voicePlace case final pending? when !pending.isCompleted) {
           pending.complete(message);

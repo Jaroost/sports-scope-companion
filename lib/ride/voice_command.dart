@@ -38,6 +38,24 @@ class StartLapVoiceCommand extends VoiceCommand {
   const StartLapVoiceCommand();
 }
 
+/// « Annule le guidage » : retirer l'itinéraire suivi, la carte restant en
+/// navigation libre — même effet que « Retirer l'itinéraire » du menu.
+class CancelRouteVoiceCommand extends VoiceCommand {
+  const CancelRouteVoiceCommand();
+}
+
+/// « Arrête l'entraînement » : détacher le programme, la sortie et
+/// l'enregistrement continuant — même effet que la case `toggle_workout`.
+class CancelWorkoutVoiceCommand extends VoiceCommand {
+  const CancelWorkoutVoiceCommand();
+}
+
+/// « Recalcule l'itinéraire » : le détour de la position vers le tracé, celui
+/// du bouton « Recalculer » de la page quand on est hors-trace.
+class RerouteVoiceCommand extends VoiceCommand {
+  const RerouteVoiceCommand();
+}
+
 /// Minuscules, sans accents ni ponctuation, espaces resserrés : le moteur hors
 /// ligne n'est constant ni sur les accents ni sur les apostrophes, et un titre
 /// de page tapé dans l'éditeur non plus.
@@ -75,6 +93,30 @@ String normalizeSpoken(String text) {
 VoiceCommand? parseVoiceCommand(String heard, {Iterable<String> pageTitles = const []}) {
   final text = normalizeSpoken(heard);
   if (text.isEmpty) return null;
+
+  // En tête : « arrête la navigation » porte « navigation », amorce d'une
+  // destination, et « annule le tour d'entraînement » porte « tour ». C'est le
+  // verbe d'annulation qui tranche, mais seulement accompagné de son objet —
+  // « annule » seul n'annule rien, on ne devine pas lequel des deux on visait.
+  final cancel = RegExp(
+    r'\b(?:annule|annuler|annulez|arrete|arreter|arretez|stop|stoppe|stopper|'
+    r'retire|retirer|supprime|supprimer|termine|terminer|quitte|quitter|'
+    r'desactive|desactiver|coupe|couper|fin)\b',
+  ).hasMatch(text);
+  if (cancel) {
+    if (RegExp(r'\b(?:entrainement|seance|programme|workout|exercice|intervalles?)\b')
+        .hasMatch(text)) {
+      return const CancelWorkoutVoiceCommand();
+    }
+    if (RegExp(r'\b(?:guidage|navigation|itineraire|trace|parcours|route|guide)\b')
+        .hasMatch(text)) {
+      return const CancelRouteVoiceCommand();
+    }
+  }
+  if (RegExp(r'\b(?:recalcule|recalculer|recalculez|recalcul|reroute|rerouter|reroutage)\b')
+      .hasMatch(text)) {
+    return const RerouteVoiceCommand();
+  }
 
   if (RegExp(r'\b(veille|eteins? (l )?ecran|dors)\b').hasMatch(text)) {
     return const SleepVoiceCommand();

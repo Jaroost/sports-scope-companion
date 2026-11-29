@@ -623,6 +623,24 @@ Quatre choses à ne pas défaire, **mesurées sur le téléphone** :
 `Debug → Télécommande` (`RemoteKeysDebugPage`) montre ce que la télécommande
 envoie vraiment, par chemin d'arrivée — à ouvrir avant de soupçonner le matériel.
 
+### Les commandes vocales d'annulation et de recalcul
+
+`parseVoiceCommand` (`ride/voice_command.dart`) reconnaît aussi « annule le
+guidage » (`CancelRouteVoiceCommand`), « arrête l'entraînement »
+(`CancelWorkoutVoiceCommand`) et « recalcule l'itinéraire »
+(`RerouteVoiceCommand`). Elles passent **en tête** du tri : « arrête la
+navigation » porte l'amorce d'une destination. Un verbe d'annulation sans objet
+n'annule rien : on ne devine pas ce qu'on visait.
+
+- Les deux annulations demandent **la même confirmation que la destination**
+  (« oui », tap ou glissé sur « Retirer ») : leurs boîtes du menu la demandent
+  déjà, un mot mal entendu ne doit pas faire mieux qu'elles.
+- Le recalcul part **sans confirmation** (rien n'est perdu) : `voiceReroute` du
+  pont → `reroute()` de `RouteNavigation.vue` → `recalcRoute`, qui ne fait un
+  détour que **hors-trace**. La page répond `voice_reroute` avec son issue
+  (`done`, `on_route`, `no_fix`, `offline`…), lue à voix haute. **Les deux
+  dépôts.**
+
 ## Le tableau de bord de sortie (`lib/ride/`)
 
 `RideShellPage` est la coquille : plein écran, rétroéclairage, zones obstruées
