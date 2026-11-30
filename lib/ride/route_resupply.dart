@@ -18,7 +18,7 @@ class ResupplyStop {
 
   final String name;
 
-  /// Le `type` OSM (`water`, `food`, `bakery`) — voir `RESUPPLY_TYPES` côté
+  /// Le `type` OSM (`water`, `food`, `bakery`, `supermarket`, `fuel`) — voir `RESUPPLY_TYPES` côté
   /// site. Résolu en libellé/icône ici, recopié à la main (fac-similé).
   final String type;
 

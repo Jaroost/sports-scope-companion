@@ -118,6 +118,13 @@ const List<PoiCategory> poiCategories = [
     icon: FontAwesomeIcons.train,
     color: Color(0xFF0F766E),
   ),
+  PoiCategory(
+    key: 'fuel',
+    serverTypes: ['fuel'],
+    label: 'Stations-service',
+    icon: FontAwesomeIcons.gasPump,
+    color: Color(0xFF4D7C0F),
+  ),
 ];
 
 final Map<String, PoiCategory> _byServerType = {

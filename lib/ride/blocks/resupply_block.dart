@@ -33,6 +33,8 @@ class ResupplyCard extends StatelessWidget {
   static String _label(String type) => switch (type) {
         'water' => 'Eau',
         'bakery' => 'Boulangerie',
+        'supermarket' => 'Épicerie',
+        'fuel' => 'Station-service',
         _ => 'Ravito',
       };
 
