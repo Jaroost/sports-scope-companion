@@ -104,6 +104,20 @@ const List<PoiCategory> poiCategories = [
     icon: FontAwesomeIcons.squareParking,
     color: Color(0xFF1D4ED8),
   ),
+  PoiCategory(
+    key: 'supermarkets',
+    serverTypes: ['supermarket'],
+    label: 'Supermarchés',
+    icon: FontAwesomeIcons.basketShopping,
+    color: Color(0xFFEA580C),
+  ),
+  PoiCategory(
+    key: 'stations',
+    serverTypes: ['station'],
+    label: 'Gares',
+    icon: FontAwesomeIcons.train,
+    color: Color(0xFF0F766E),
+  ),
 ];
 
 final Map<String, PoiCategory> _byServerType = {

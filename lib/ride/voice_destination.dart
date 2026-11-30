@@ -35,7 +35,11 @@ String? parseNavigation(String heard) {
 final _destinationLead = RegExp(
   r"^(?:(?:calcule|trace|donne[- ]moi|fais[- ]moi|lance)\s+(?:un\s+|l['’]\s*)?)?"
   r"(?:itin[ée]raire|navigation|route|chemin)\s+(?:pour\s+(?:aller\s+)?|vers|jusqu['’]\s*[àa]|[àa])\s+"
-  r"|^(?:naviguer|naviguons|navigue|emm[èe]ne[- ]moi|conduis[- ]moi|guide[- ]moi|direction|va|vas|aller|allons|on va)"
+  r"|^(?:naviguer|naviguons|navigue|emm[èe]ne[- ]moi|conduis[- ]moi|guide[- ]moi|direction|"
+  // « Cherche / trouve-moi la boulangerie la plus proche » : on demande un lieu pour
+  // y aller, la confirmation dite ensuite rattrape un malentendu.
+  r"(?:je\s+)?cherche[- ]moi|(?:je\s+)?cherche|chercher|trouve[- ]moi|trouve|trouver|"
+  r"je\s+veux\s+aller|va|vas|aller|allons|on va)"
   r"\s+(?:vers|jusqu['’]\s*[àa]|[àa]|en|au|aux|dans)?\s*",
   caseSensitive: false,
 );

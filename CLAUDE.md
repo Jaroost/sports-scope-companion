@@ -190,7 +190,9 @@ lui-même le geste) → résolution (`Di2ButtonGesturePolicy`, `resolve()` en fi
 (`voiceReroute`, deux dépôts). Mesure absente : se taire, jamais « zéro ».
 Titres rapprochés avec tolérance (`similarWords`). « Au départ » =
 `RideRecorder.startFix`. Listes de 5 **affichées, pas lues** (question posée une fois, puis écoute), ordinal dans la page affichée, numéro =
-celui écrit.
+celui écrit. Destination : l'appli ne fait que retirer l'amorce
+(`parseNavigation`, « cherche / trouve-moi » compris) ; « la Migros la plus
+proche », « gare d'Auvernier » sont compris par le site (`poiIntent`).
 
 ## Le tableau de bord de sortie (`lib/ride/`)
 
