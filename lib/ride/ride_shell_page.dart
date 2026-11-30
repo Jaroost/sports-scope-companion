@@ -3069,10 +3069,13 @@ class _RideShellPageState extends State<RideShellPage>
     switch (action) {
       case NextButtonSetAction():
         _nextButtonSet();
+      // Une confirmation ouverte (retrait du tracé, popup vocal, minuteur…) prend
+      // les touches de page : suivante = valider, précédente = annuler, comme
+      // le glissé à droite / à gauche. Sinon on tourne la page.
       case NextPageAction():
-        _stepPage(1);
+        if (!SwipeConfirm.resolveFromButton(confirm: true)) _stepPage(1);
       case PreviousPageAction():
-        _stepPage(-1);
+        if (!SwipeConfirm.resolveFromButton(confirm: false)) _stepPage(-1);
       case RingBellAction(:final sound):
         unawaited(_buttonBell.toggle(sound));
       case StartLapAction(:final series):

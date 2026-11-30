@@ -38,6 +38,23 @@ class SwipeConfirm extends StatefulWidget {
   /// Un lancer franc tranche même plus court que [threshold].
   static const flingVelocity = 700.0;
 
+  /// Les confirmations affichées, la plus récente en dernier.
+  static final List<_SwipeConfirmState> _open = [];
+
+  /// Tranche la confirmation affichée **au premier plan** depuis une touche
+  /// (télécommande, Di2) : « page suivante » accepte, « page précédente »
+  /// annule — le même sens que le glissé, le même sens que les pages.
+  ///
+  /// Rend `true` dès qu'une confirmation est ouverte, même si le côté demandé
+  /// n'a pas d'action pour l'instant (popup vocal encore à l'écoute) : la
+  /// touche est alors absorbée plutôt que de tourner la page derrière la boîte,
+  /// où le changement passerait inaperçu.
+  static bool resolveFromButton({required bool confirm}) {
+    if (_open.isEmpty) return false;
+    _open.last._resolve(confirm: confirm);
+    return true;
+  }
+
   @override
   State<SwipeConfirm> createState() => _SwipeConfirmState();
 }
@@ -45,6 +62,28 @@ class SwipeConfirm extends StatefulWidget {
 class _SwipeConfirmState extends State<SwipeConfirm> {
   double _dx = 0;
   bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SwipeConfirm._open.add(this);
+  }
+
+  @override
+  void dispose() {
+    SwipeConfirm._open.remove(this);
+    super.dispose();
+  }
+
+  /// Une touche tranche comme un glissé abouti. La boîte ne bouge pas : elle se
+  /// referme aussitôt, il n'y a rien à suivre des yeux.
+  void _resolve({required bool confirm}) {
+    if (confirm) {
+      widget.onConfirm?.call();
+    } else {
+      widget.onCancel?.call();
+    }
+  }
 
   bool _allowed(double dx) =>
       dx > 0 ? widget.onConfirm != null : dx < 0 && widget.onCancel != null;
