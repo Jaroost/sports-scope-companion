@@ -76,6 +76,7 @@ import 'widgets/compass_badge.dart';
 import 'widgets/map_hole.dart';
 import 'widgets/climb_profile_overlay.dart';
 import 'widgets/button_set_toast.dart';
+import 'widgets/voice_timer_pill.dart';
 import 'widgets/lap_started_toast.dart';
 import 'widgets/poi_approach_toast.dart';
 import 'widgets/map_edge_handle.dart';
@@ -2079,6 +2080,11 @@ class _RideShellPageState extends State<RideShellPage>
               await _voiceAnswerQuestion(question);
               return;
             }
+            // « Affiche le minuteur » sans page de ce nom : son état.
+            if (parseTimerCommand(normalizeSpoken(pageName)) != null) {
+              await _voiceTimerStatus();
+              return;
+            }
             await _voiceSay('Pas de page $pageName.');
             return;
           }
@@ -2110,6 +2116,12 @@ class _RideShellPageState extends State<RideShellPage>
           await _voiceCancelWorkout();
         case RerouteVoiceCommand():
           await _voiceRerouteRoute();
+        case StartTimerVoiceCommand(:final duration):
+          await _voiceStartTimer(duration);
+        case StopTimerVoiceCommand():
+          await _voiceStopTimer();
+        case TimerStatusVoiceCommand():
+          await _voiceTimerStatus();
         case RemainingVoiceCommand() ||
               AveragesVoiceCommand() ||
               BatteriesVoiceCommand() ||
@@ -2178,6 +2190,96 @@ class _RideShellPageState extends State<RideShellPage>
       default:
         break;
     }
+  }
+
+  /// Le minuteur que pilote la voix : le premier composant `timer` du profil,
+  /// dans l'ordre du document, ou à défaut le minuteur de la coquille
+  /// (`StopwatchRegistry.voiceTimer`, montré par `VoiceTimerPill`). Jamais de
+  /// refus faute de composant : la commande ne doit pas dépendre de la mise
+  /// en page.
+  ///
+  /// Le composant est configuré ici et pas seulement par sa page : une page
+  /// jamais montrée n'aurait pas encore réglé durée ni son.
+  TimerController get _voiceTargetTimer {
+    final block = _preset.timerBlocks.firstOrNull;
+    if (block == null) return _stopwatches.voiceTimer;
+    return _stopwatches.timerOf(block.id)..configure(block.durationS, block.sound);
+  }
+
+  /// Les minuteurs qu'un « arrête » ou un « combien » peuvent viser : tous
+  /// ceux du profil puis celui de la coquille, le premier qui a été lancé
+  /// gagnant — on arrête celui qui tourne, pas forcément le premier posé.
+  TimerController? get _activeTimer {
+    final candidates = [
+      for (final block in _preset.timerBlocks)
+        _stopwatches.timerOf(block.id)..configure(block.durationS, block.sound),
+      _stopwatches.voiceTimer,
+    ];
+    return candidates.where((c) => !c.isUntouched).firstOrNull;
+  }
+
+  Future<void> _voiceStartTimer(Duration? duration) async {
+    final timer = _voiceTargetTimer;
+    if (timer.isFinished) timer.reset();
+    if (timer.isRunning) {
+      await _voiceSay(
+        'Un minuteur tourne déjà, il reste ${spokenDuration(_roundedRemaining(timer))}.',
+      );
+      return;
+    }
+    if (!timer.isUntouched) {
+      // En pause : « lance le minuteur » le reprend, une durée ne le remplace
+      // pas (même règle que pendant le décompte).
+      if (duration != null) {
+        await _voiceSay(
+          'Le minuteur est en pause, il reste ${spokenDuration(_roundedRemaining(timer))}. '
+          'Arrêtez-le d\'abord.',
+        );
+        return;
+      }
+      timer.toggle();
+      await _voiceSay('Minuteur repris.');
+      return;
+    }
+    if (duration == null) {
+      timer.toggle();
+    } else {
+      timer.startFor(duration);
+    }
+    await _voiceSay('Minuteur de ${spokenDuration(timer.duration)} lancé.');
+  }
+
+  Future<void> _voiceStopTimer() async {
+    final timer = _activeTimer;
+    if (timer == null) {
+      await _voiceSay('Aucun minuteur en cours.');
+      return;
+    }
+    timer.reset();
+    await _voiceSay('Minuteur arrêté.');
+  }
+
+  Future<void> _voiceTimerStatus() async {
+    final timer = _activeTimer;
+    if (timer == null) {
+      await _voiceSay('Aucun minuteur en cours.');
+    } else if (timer.isFinished) {
+      await _voiceSay('Le minuteur est terminé.');
+    } else {
+      final left = spokenDuration(_roundedRemaining(timer));
+      await _voiceSay(timer.isRunning
+          ? 'Il reste $left sur le minuteur.'
+          : 'Minuteur en pause, il reste $left.');
+    }
+  }
+
+  /// Le temps restant à la seconde supérieure : « 4 minutes 59 » dit juste
+  /// après « 5 minutes lancé » sonnerait faux, et zéro seconde avant
+  /// l'échéance n'est pas « terminé ».
+  Duration _roundedRemaining(TimerController timer) {
+    final left = timer.remaining;
+    final seconds = (left.inMilliseconds / 1000).ceil();
+    return Duration(seconds: seconds < 1 ? 1 : seconds);
   }
 
   /// « Ramène-moi au départ » : un trajet vers le premier point enregistré,
@@ -3838,6 +3940,12 @@ class _RideShellPageState extends State<RideShellPage>
                     ? const SizedBox.shrink()
                     : PoiApproachToast(arrival: arrival),
               ),
+            ),
+            // Le minuteur lancé à la voix sans composant `timer` dans le
+            // profil — voir _voiceTargetTimer.
+            Positioned.fill(
+              key: const ValueKey('minuteur-vocal'),
+              child: VoiceTimerPill(controller: _stopwatches.voiceTimer),
             ),
             // L'annonce du set de commandes sélectionné — voir _nextButtonSet.
             Positioned.fill(

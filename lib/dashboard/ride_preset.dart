@@ -252,42 +252,47 @@ class RidePreset {
   /// (paramètre `lapSeries`) : une série doit exister dès le départ de la
   /// sortie, pas seulement à son premier tour marqué, sous peine de perdre ce
   /// qui la précède.
-  Set<String> get lapSeries {
-    final keys = <String>{};
+  Set<String> get lapSeries => {
+        for (final page in pages)
+          if (page case LapListPageSpec(:final series)) series,
+        for (final block in blocks)
+          if (block is MarkLapBlock) block.series,
+      };
 
-    void collect(DashboardBlock block) {
-      if (block is MarkLapBlock) keys.add(block.series);
-    }
-
+  /// Tous les composants posés dans les pages, dans l'ordre du document —
+  /// défilement et pages rangées derrière le menu confondus, grilles comme
+  /// listes et pages de tours.
+  Iterable<DashboardBlock> get blocks sync* {
     for (final page in pages) {
       switch (page) {
-        case LapListPageSpec(:final series, :final layout):
-          keys.add(series);
+        case LapListPageSpec(:final layout):
           switch (layout) {
             case LapBlocksLayout(:final blocks):
               for (final placement in blocks) {
-                collect(placement.block);
+                yield placement.block;
               }
             case LapGridLayout(:final cells):
               for (final cell in cells) {
-                collect(cell.block);
+                yield cell.block;
               }
           }
         case ListPageSpec(:final blocks):
           for (final placement in blocks) {
-            collect(placement.block);
+            yield placement.block;
           }
         case GridPageSpec(:final cells):
           for (final cell in cells) {
-            collect(cell.block);
+            yield cell.block;
           }
         case MapPageSpec():
           break;
       }
     }
-
-    return keys;
   }
+
+  /// Les minuteurs posés dans les pages, dans l'ordre du document : c'est le
+  /// premier que vise la commande vocale.
+  Iterable<TimerBlock> get timerBlocks => blocks.whereType<TimerBlock>();
 
   /// Décode un profil du document, ou `null` s'il n'en reste rien d'utilisable.
   static RidePreset? parse(Object? raw) {

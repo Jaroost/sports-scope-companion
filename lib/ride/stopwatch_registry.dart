@@ -65,13 +65,38 @@ class TimerController extends ChangeNotifier {
   /// jusqu'à la fin de la sortie. `null` : celle du profil.
   int? _overrideS;
 
+  /// La durée du profil, dernière reçue de [configure] : celle que reprend
+  /// une remise à zéro après une durée ponctuelle ([startFor]).
+  int _configuredS = 60;
+
   /// Réglages du bloc, relus à chaque construction. Un minuteur en cours ou
   /// fini garde sa durée : la changer sous les doigts décalerait l'échéance.
   void configure(int durationS, BellSound? sound) {
     _sound = sound;
+    _configuredS = durationS;
     if (!_watch.isRunning && !_finished && _watch.elapsedMicroseconds == 0) {
       _durationS = _overrideS ?? durationS;
     }
+  }
+
+  BellSound? get sound => _sound;
+
+  /// La durée réglée, celle d'un départ sans précision.
+  Duration get duration => Duration(seconds: _durationS);
+
+  /// Lance un compte à rebours de [duration] **pour cette fois** — la
+  /// commande vocale. Contrairement à [setDuration], la remise à zéro rend la
+  /// durée du composant : une durée dite une fois ne doit pas devenir celle
+  /// du bouton pour le reste de la sortie.
+  ///
+  /// Un minuteur fini est acquitté d'abord ; un minuteur en cours ou en pause
+  /// n'est pas touché (`false`) : on ne décale pas une échéance en cours.
+  bool startFor(Duration duration) {
+    if (_finished) reset();
+    if (!isUntouched || duration.inSeconds < 1) return false;
+    _durationS = duration.inSeconds;
+    toggle();
+    return true;
   }
 
   /// Règle la durée depuis l'appli, sans passer par le site. Refusé une fois
@@ -114,6 +139,7 @@ class TimerController extends ChangeNotifier {
       ..stop()
       ..reset();
     _finished = false;
+    _durationS = _overrideS ?? _configuredS;
     unawaited(_bell.stop());
     notifyListeners();
   }
@@ -153,6 +179,15 @@ class StopwatchRegistry {
   TimerController timerOf(String id) =>
       _timersById.putIfAbsent(id, TimerController.new);
 
+  /// Le minuteur que lance la voix quand le profil n'a aucun composant
+  /// `timer` : affiché par la coquille (`VoiceTimerPill`), jamais par une
+  /// page. Hors de [timerOf] : le site accepte n'importe quel identifiant,
+  /// aucun ne serait garanti de ne pas tomber sur un composant. Sonne la
+  /// cloche — sans page pour clignoter, un minuteur muet finirait sans que
+  /// personne le sache.
+  final TimerController voiceTimer = TimerController()
+    ..configure(300, BellSound.bell);
+
   void dispose() {
     for (final controller in _byId.values) {
       controller.dispose();
@@ -162,5 +197,6 @@ class StopwatchRegistry {
       timer.dispose();
     }
     _timersById.clear();
+    voiceTimer.dispose();
   }
 }

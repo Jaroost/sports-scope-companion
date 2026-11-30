@@ -98,6 +98,25 @@ class ChooseRouteVoiceCommand extends VoiceCommand {
   const ChooseRouteVoiceCommand();
 }
 
+/// « Lance un minuteur de 5 minutes » : [duration] est la durée dite, `null`
+/// pour « lance le minuteur » sans durée (celle du composant, ou reprise d'un
+/// minuteur en pause).
+class StartTimerVoiceCommand extends VoiceCommand {
+  const StartTimerVoiceCommand([this.duration]);
+  final Duration? duration;
+}
+
+/// « Arrête le minuteur » : remise à zéro, y compris d'un minuteur fini qui
+/// sonne ou clignote encore.
+class StopTimerVoiceCommand extends VoiceCommand {
+  const StopTimerVoiceCommand();
+}
+
+/// « Combien sur le minuteur ? », ou « minuteur » seul.
+class TimerStatusVoiceCommand extends VoiceCommand {
+  const TimerStatusVoiceCommand();
+}
+
 /// Minuscules, sans accents ni ponctuation, espaces resserrés : le moteur hors
 /// ligne n'est constant ni sur les accents ni sur les apostrophes, et un titre
 /// de page tapé dans l'éditeur non plus.
@@ -135,6 +154,15 @@ String normalizeSpoken(String text) {
 VoiceCommand? parseVoiceCommand(String heard, {Iterable<String> pageTitles = const []}) {
   final text = normalizeSpoken(heard);
   if (text.isEmpty) return null;
+
+  // Le minuteur d'abord : « arrête le minuteur » porte un verbe d'annulation,
+  // « combien il reste sur le minuteur » le « reste » du tracé, « lance un
+  // minuteur » l'amorce d'une liste. Le nom seul cède à une page de ce titre.
+  if (parseTimerCommand(text) case final timer?) {
+    final bareTitle = timer is TimerStatusVoiceCommand &&
+        pageTitles.any((title) => normalizeSpoken(title) == text);
+    if (!bareTitle) return timer;
+  }
 
   // En tête : « arrête la navigation » porte « navigation », amorce d'une
   // destination, et « annule le tour d'entraînement » porte « tour ». C'est le
@@ -185,6 +213,139 @@ VoiceCommand? parseVoiceCommand(String heard, {Iterable<String> pageTitles = con
     if (normalizeSpoken(title) == text) return ShowPageVoiceCommand(text);
   }
   return null;
+}
+
+final _timerNoun = RegExp(r'\b(?:minuteur|minuteurs|minuterie|timer|compte a rebours|countdown)\b');
+
+/// Les phrases qui visent le minuteur, ou `null` si [text] (déjà passé par
+/// [normalizeSpoken]) n'en parle pas.
+///
+/// Une phrase qui commence par un verbe d'affichage (« affiche le minuteur »)
+/// n'en est **pas** une : elle vise d'abord une page de ce nom, comme pour
+/// [parseVoiceQuestion] — la coquille retombe ici si aucune ne s'appelle
+/// ainsi.
+VoiceCommand? parseTimerCommand(String text) {
+  if (!_timerNoun.hasMatch(text) || _showLead.hasMatch(text)) return null;
+  if (RegExp(r'\b(?:annule|annuler|arrete|arreter|arretez|stop|stoppe|stopper|coupe|couper|'
+          r'eteins|eteindre|retire|retirer|supprime|supprimer|remets? a zero|reinitialise|'
+          r'acquitte|tais toi|silence)\b')
+      .hasMatch(text)) {
+    return const StopTimerVoiceCommand();
+  }
+  if (parseSpokenDuration(text) case final duration?) return StartTimerVoiceCommand(duration);
+  if (RegExp(r'\b(?:combien|reste|restant|restante|ou en est|temps)\b').hasMatch(text)) {
+    return const TimerStatusVoiceCommand();
+  }
+  if (RegExp(r'\b(?:lance|lancer|lancez|demarre|demarrer|demarrez|commence|commencer|mets|mettre|'
+          r'regle|regler|reprends|reprendre|relance|relancer|start|go)\b')
+      .hasMatch(text)) {
+    return const StartTimerVoiceCommand();
+  }
+  return const TimerStatusVoiceCommand();
+}
+
+const _numberWords = {
+  'zero': 0, 'un': 1, 'une': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5,
+  'six': 6, 'sept': 7, 'huit': 8, 'neuf': 9, 'dix': 10, 'onze': 11,
+  'douze': 12, 'treize': 13, 'quatorze': 14, 'quinze': 15, 'seize': 16,
+  'vingt': 20, 'trente': 30, 'quarante': 40, 'cinquante': 50,
+  'soixante': 60, 'cent': 100,
+};
+
+const _unitSeconds = {
+  'h': 3600, 'heure': 3600, 'heures': 3600,
+  'min': 60, 'mins': 60, 'mn': 60, 'minute': 60, 'minutes': 60,
+  's': 1, 'sec': 1, 'secs': 1, 'seconde': 1, 'secondes': 1,
+};
+
+/// Une durée dite en toutes lettres ou en chiffres, ou `null` s'il n'y en a
+/// pas : « 5 minutes », « trente secondes », « 1 minute 30 », « vingt-cinq
+/// minutes », « une heure et demie », « 1h30 », « une demi-heure », « un quart
+/// d'heure ». [text] doit être déjà passé par [normalizeSpoken] (les traits
+/// d'union y sont devenus des espaces).
+///
+/// Un nombre n'est retenu que suivi d'une unité — « un minuteur » n'est pas
+/// une durée — sauf juste après une unité, où il en prend la suivante
+/// (« 1 minute 30 » : 30 secondes, « 1 heure 20 » : 20 minutes). Bornée à
+/// une seconde au moins, un jour au plus (`TimerBlock.maxDurationS`).
+Duration? parseSpokenDuration(String text) {
+  final words = text.split(' ');
+  var total = 0;
+  var found = false;
+  // Unité de la dernière quantité lue : fixe celle d'un nombre nu qui suit.
+  int? lastUnit;
+
+  /// Le nombre qui commence au mot [i], et le nombre de mots qu'il occupe.
+  (int, int)? numberAt(int i) {
+    final word = words[i];
+    if (RegExp(r'^\d{1,5}$').hasMatch(word)) return (int.parse(word), 1);
+    var value = _numberWords[word];
+    if (value == null) return null;
+    var used = 1;
+    // « vingt cinq », « soixante dix », « dix sept », « vingt et un ».
+    if (value >= 10 && value % 10 == 0 && value < 100) {
+      var j = i + 1;
+      if (j < words.length && words[j] == 'et') j++;
+      final next = j < words.length ? _numberWords[words[j]] : null;
+      if (next != null && next > 0 && next < 20 && (value != 10 || next < 10)) {
+        value += next;
+        used = j - i + 1;
+      }
+    }
+    return (value, used);
+  }
+
+  for (var i = 0; i < words.length; i++) {
+    final word = words[i];
+    // « 1h30 », « 2h », « 5mn », « 30s ».
+    final compact = RegExp(r'^(\d{1,3})(h|mn|min|s)(\d{1,2})?$').firstMatch(word);
+    if (compact != null) {
+      final unit = _unitSeconds[compact.group(2)]!;
+      total += int.parse(compact.group(1)!) * unit;
+      if (compact.group(3) case final rest?) total += int.parse(rest) * (unit == 3600 ? 60 : 1);
+      lastUnit = unit;
+      found = true;
+      continue;
+    }
+    // « demi heure », « quart d heure ».
+    if ((word == 'demi' || word == 'quart') && i + 1 < words.length) {
+      final j = words[i + 1] == 'd' ? i + 2 : i + 1;
+      final unit = j < words.length ? _unitSeconds[words[j]] : null;
+      if (unit != null && unit > 1) {
+        total += word == 'demi' ? unit ~/ 2 : unit ~/ 4;
+        lastUnit = unit;
+        found = true;
+        i = j;
+        continue;
+      }
+    }
+    final number = numberAt(i);
+    if (number == null) continue;
+    final (value, used) = number;
+    final unitIndex = i + used;
+    final unit = unitIndex < words.length ? _unitSeconds[words[unitIndex]] : null;
+    if (unit != null) {
+      total += value * unit;
+      lastUnit = unit;
+      found = true;
+      i = unitIndex;
+      // « et demi(e) » : la moitié de cette unité.
+      if (i + 2 < words.length && words[i + 1] == 'et' &&
+          (words[i + 2] == 'demi' || words[i + 2] == 'demie')) {
+        total += unit ~/ 2;
+        i += 2;
+      }
+      continue;
+    }
+    if (lastUnit != null && lastUnit > 1) {
+      // Le nombre nu qui suit une unité : l'unité d'en dessous.
+      total += value * (lastUnit == 3600 ? 60 : 1);
+      lastUnit = lastUnit == 3600 ? 60 : 1;
+      i += used - 1;
+    }
+  }
+  if (!found || total < 1) return null;
+  return Duration(seconds: total > 86400 ? 86400 : total);
 }
 
 final _showLead = RegExp(r'^(?:affiche|afficher|affiches|montre|montrer|ouvre|ouvrir|page)\b');
