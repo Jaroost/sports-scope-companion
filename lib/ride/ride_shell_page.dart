@@ -1772,14 +1772,16 @@ class _RideShellPageState extends State<RideShellPage>
       barrierDismissible: false,
       builder: (_) => PopScope(
         canPop: false,
-        // Glissé à gauche = « Annuler », à tout moment de l'échange ; à droite =
-        // « Y aller », seulement une fois un lieu proposé — avant, il n'y a rien
-        // à accepter, et la boîte résiste au lieu de promettre.
-        child: ValueListenableBuilder<String?>(
-          valueListenable: _voiceChoice,
-          builder: (_, choice, dialog) => SwipeConfirm(
+        // Glissé à gauche = « Annuler », à tout moment de l'échange. À droite
+        // = valider ce qui est à l'écran ([_voiceValidate]) : le lieu proposé,
+        // la phrase entendue, ou le message en cours de lecture — sans attendre
+        // la fin de la voix ni le silence qui clôt l'écoute. Sans rien de tout
+        // ça, la boîte résiste au lieu de promettre.
+        child: ListenableBuilder(
+          listenable: _voiceValidateState,
+          builder: (_, dialog) => SwipeConfirm(
             onCancel: _abortVoice,
-            onConfirm: choice == null ? null : _acceptVoiceChoice,
+            onConfirm: _voiceValidate,
             child: dialog!,
           ),
           child: AlertDialog(
@@ -1825,14 +1827,24 @@ class _RideShellPageState extends State<RideShellPage>
             ),
             actions: [
               TextButton(onPressed: _abortVoice, child: const Text('Annuler')),
-              ValueListenableBuilder<String?>(
-                valueListenable: _voiceChoice,
-                builder: (_, choice, __) => choice == null
-                    ? const SizedBox.shrink()
-                    : FilledButton(
+              ListenableBuilder(
+                listenable: _voiceValidateState,
+                builder: (_, __) => _voiceChoice.value != null
+                    ? FilledButton(
                         onPressed: _acceptVoiceChoice,
                         child: Text(_voiceAcceptLabel),
-                      ),
+                      )
+                    : _canCommitHeard
+                        ? FilledButton(
+                            onPressed: _voice.commit,
+                            child: const Text('Valider'),
+                          )
+                        : _voice.speaking.value
+                            ? FilledButton(
+                                onPressed: _voice.skipSpeech,
+                                child: const Text('OK'),
+                              )
+                            : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -1888,6 +1900,29 @@ class _RideShellPageState extends State<RideShellPage>
     );
   }
 
+  /// Ce dont dépend [_voiceValidate] : le popup se redessine quand ça change.
+  late final _voiceValidateState = Listenable.merge(
+      [_voiceChoice, _voice.heard, _voice.listening, _voice.speaking]);
+
+  /// Le glissé à droite : ce qu'il valide dépend de l'étape, `null` s'il n'y a
+  /// rien à valider.
+  /// - un lieu ou une annulation proposés : « Y aller » / « Retirer », même
+  ///   pendant que la question est encore lue ;
+  /// - le micro a compris quelque chose : la phrase, telle qu'affichée ;
+  /// - l'appli parle : la phrase est coupée, l'échange passe à la suite (un
+  ///   message final referme le popup, « Oui ? » ouvre le micro aussitôt).
+  VoidCallback? get _voiceValidate {
+    if (_voiceChoice.value != null) return _acceptVoiceChoice;
+    if (_canCommitHeard) return _voice.commit;
+    if (_voice.speaking.value) return _voice.skipSpeech;
+    return null;
+  }
+
+  /// Le micro est ouvert et a déjà compris quelque chose : glissé à droite ou
+  /// « Valider » prennent la phrase affichée sans attendre la fin de l'écoute.
+  bool get _canCommitHeard =>
+      _voice.listening.value && _voice.heard.value.trim().isNotEmpty;
+
   void _closeVoicePopup() {
     if (_voicePopupOpen && mounted) {
       Navigator.of(context, rootNavigator: true).pop();
@@ -1897,8 +1932,20 @@ class _RideShellPageState extends State<RideShellPage>
 
   /// « Y aller » (bouton ou glissé à droite) : accepte le lieu proposé.
   void _acceptVoiceChoice() {
-    if (_voiceAnswer case final a? when !a.isCompleted) a.complete(true);
+    if (_voiceAnswer case final a? when !a.isCompleted) {
+      a.complete(true);
+      return;
+    }
+    // La question (« Annecy. On y va ? ») est encore lue : la confirmation
+    // n'attend pas encore de réponse. On retient le oui, et on coupe la voix
+    // pour que [_confirmDestination] le trouve tout de suite.
+    _voiceAcceptedEarly = true;
+    unawaited(_voice.skipSpeech());
   }
+
+  /// « Y aller » donné pendant la lecture de la question, avant que
+  /// [_confirmDestination] n'écoute : il vaut réponse.
+  bool _voiceAcceptedEarly = false;
 
   /// « Annuler » : coupe micro et voix, refuse la confirmation en cours, et
   /// l'échange se termine sans rien dire de plus.
@@ -1917,6 +1964,11 @@ class _RideShellPageState extends State<RideShellPage>
 
   /// La confirmation : « oui » à voix haute ou tap sur « Y aller ».
   Future<bool> _confirmDestination(String spoken) async {
+    if (_voiceAcceptedEarly) {
+      _voiceAcceptedEarly = false;
+      _voiceChoice.value = null;
+      return true;
+    }
     final answer = _voiceAnswer = Completer<bool>();
     unawaited(_voice.listen(maxLength: const Duration(seconds: 8)).then((heard) {
       final yesNo = heard == null ? null : parseYesNo(heard);
@@ -1967,6 +2019,7 @@ class _RideShellPageState extends State<RideShellPage>
     _voiceBusy = true;
     _voiceAborted = false;
     _voiceAcceptLabel = 'Y aller';
+    _voiceAcceptedEarly = false;
     _voiceChoice.value = null;
     _openVoicePopup();
     try {

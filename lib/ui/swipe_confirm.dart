@@ -17,7 +17,7 @@ import 'package:flutter/material.dart';
 /// décider — on ne confirme jamais sur un frôlement.
 ///
 /// [onConfirm] `null` : rien à accepter pour l'instant (le popup vocal tant
-/// qu'aucun lieu n'est proposé) — le glissé à droite ne fait rien.
+/// que rien n'a été entendu ni proposé) — le glissé à droite ne fait rien.
 /// [onCancel] `null` : idem pour le glissé à gauche.
 class SwipeConfirm extends StatefulWidget {
   const SwipeConfirm({

@@ -91,6 +91,31 @@ class VoiceDestination {
   /// du micro.
   final heard = ValueNotifier<String>('');
 
+  /// Vrai pendant une écoute : le popup n'accepte le glissé « valider »
+  /// ([commit]) que tant que le micro est ouvert.
+  final listening = ValueNotifier<bool>(false);
+
+  /// Vrai pendant que l'appli parle : le popup permet alors de passer la
+  /// phrase ([skipSpeech]) plutôt que d'attendre qu'elle se termine.
+  final speaking = ValueNotifier<bool>(false);
+
+  /// Coupe la phrase en cours : [speak] rend aussitôt la main (le plugin
+  /// résout l'attente de fin de phrase sur `stop`), l'échange passe à la suite.
+  Future<void> skipSpeech() async {
+    try {
+      await _tts.stop();
+    } catch (_) {}
+  }
+
+  /// Valide tout de suite ce qui a été entendu, sans attendre le silence de fin
+  /// de phrase (`pauseFor`, puis le résultat final en retard du moteur) :
+  /// l'écoute en cours rend [heard] tel qu'affiché. Sans effet si rien n'a
+  /// encore été entendu — il n'y a rien à valider.
+  void commit() {
+    if (_heard.trim().isEmpty) return;
+    _finish(_session);
+  }
+
   /// Interrompt tout de suite l'écoute et la voix en cours (bouton « Annuler »
   /// du popup). L'écoute rend alors ce qu'elle avait ; c'est à l'appelant, qui
   /// sait qu'il a annulé, de l'ignorer.
@@ -120,9 +145,12 @@ class VoiceDestination {
         await _tts.awaitSpeakCompletion(true);
         _ttsReady = true;
       }
+      speaking.value = true;
       await _tts.speak(text);
     } catch (e) {
       debugPrint('[voix] synthèse impossible : $e');
+    } finally {
+      speaking.value = false;
     }
   }
 
@@ -162,6 +190,7 @@ class VoiceDestination {
       final done = _pending = Completer<String?>();
       _heard = '';
       heard.value = '';
+      listening.value = true;
       await _stt.listen(
         listenOptions: SpeechListenOptions(
           localeId: 'fr_FR',
@@ -194,6 +223,7 @@ class VoiceDestination {
       // `cancel` et non `stop` : `stop` laisse le moteur livrer un résultat final
       // en retard, qui polluerait l'écoute suivante.
       _live = false;
+      listening.value = false;
       try {
         await _stt.cancel();
       } catch (_) {}
@@ -205,6 +235,8 @@ class VoiceDestination {
 
   Future<void> dispose() async {
     heard.dispose();
+    listening.dispose();
+    speaking.dispose();
     try {
       await _stt.cancel();
       await _tts.stop();
