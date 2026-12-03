@@ -351,7 +351,7 @@ class _RideBottomBandState extends State<RideBottomBand> {
         if (isWorkoutTargetMetric(metric)) widget.sources.recorder,
       ]),
       builder: (context, _) {
-        final reading = metric.read(widget.sources);
+        final reading = metric.read(widget.sources, format: metric.bandFormat);
         final activeMilestone = widget.sources.recorder.activeWorkout
             ?.milestoneAt(widget.sources.recorder.workoutElapsed ?? Duration.zero);
         return BandMetricTile(

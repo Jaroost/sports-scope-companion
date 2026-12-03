@@ -279,6 +279,14 @@ enum MetricId {
     };
   }
 
+  /// Format de durée d'une case de bandeau ou d'encoche. Le site n'y propose
+  /// pas le réglage `format` (la case est un jeton nu) : les compteurs écoulés
+  /// y montrent donc toujours la seconde.
+  DurationFormat get bandFormat => switch (this) {
+        MetricId.duration || MetricId.movingTime || MetricId.pauseTime => DurationFormat.hms,
+        _ => DurationFormat.hm,
+      };
+
   /// La valeur du moment, mise en forme.
   ///
   /// `null` veut dire « pas de mesure », ce que le rendu écrit **`—` et jamais
