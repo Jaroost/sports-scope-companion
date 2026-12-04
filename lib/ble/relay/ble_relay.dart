@@ -96,7 +96,7 @@ class BleRelay extends ChangeNotifier {
   final SensorHub _hub;
   final RelayStore _store;
   final RelayPlatform _platform;
-  final _gate = RelayGate();
+  late final _gate = RelayGate(rankOf: _hub.rankOf);
 
   StreamSubscription<RawFrame>? _frames;
   StreamSubscription<int>? _subs;

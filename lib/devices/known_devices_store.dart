@@ -34,7 +34,9 @@ class KnownDevicesStore extends ChangeNotifier {
   final File _file;
   var _devices = <KnownDevice>[];
 
-  /// Les appareils connus, du plus récemment connecté au plus ancien.
+  /// Les appareils connus, **dans l'ordre d'importance** choisi par le
+  /// cycliste : c'est l'ordre du fichier, et celui qui départage deux capteurs
+  /// d'une même mesure (voir `SourcePriorityGate`).
   List<KnownDevice> get devices => List.unmodifiable(_devices);
 
   KnownDevice? byId(String remoteId) {
@@ -44,12 +46,11 @@ class KnownDevicesStore extends ChangeNotifier {
     return null;
   }
 
-  /// L'appareil désigné cardio principal, s'il y en a un.
-  String? get primaryHeartRateId {
-    for (final device in _devices) {
-      if (device.primaryHeartRate) return device.remoteId;
-    }
-    return null;
+  /// Le rang d'un appareil, 0 en tête. Un inconnu (pas encore mémorisé) passe
+  /// après tous les autres.
+  int rankOf(String remoteId) {
+    final index = _devices.indexWhere((d) => d.remoteId == remoteId);
+    return index < 0 ? _devices.length : index;
   }
 
   Future<void> load() async {
@@ -63,11 +64,18 @@ class KnownDevicesStore extends ChangeNotifier {
       final decoded = jsonDecode(await _file.readAsString());
       if (decoded is! List) return [];
 
-      final devices = [
-        for (final entry in decoded)
-          if (KnownDevice.fromJson(entry) case final device?) device,
-      ];
-      _sort(devices);
+      final devices = <KnownDevice>[];
+      for (final entry in decoded) {
+        final device = KnownDevice.fromJson(entry);
+        if (device == null) continue;
+        // Fichier d'avant le classement : l'ancien « cardio principal » prend
+        // la tête, pour garder la parole. La clé n'est plus réécrite.
+        if (entry is Map && entry['primaryHeartRate'] == true) {
+          devices.insert(0, device);
+        } else {
+          devices.add(device);
+        }
+      }
       return devices;
     } catch (e) {
       // Fichier tronqué par une coupure de courant, JSON d'une version
@@ -80,6 +88,9 @@ class KnownDevicesStore extends ChangeNotifier {
   }
 
   /// Enregistre un appareil, ou met à jour celui qu'on connaissait déjà.
+  ///
+  /// Un nouveau venu se range en dernier, et une reconnexion ne change pas le
+  /// rang : seul le cycliste classe.
   ///
   /// [kinds] n'écrase les capacités mémorisées que s'il apporte quelque chose :
   /// une connexion coupée avant la découverte des services ne doit pas effacer
@@ -101,8 +112,12 @@ class KnownDevicesStore extends ChangeNotifier {
       lastConnectedAt: at ?? DateTime.now(),
     );
 
-    _devices.removeWhere((d) => d.remoteId == remoteId);
-    _devices.add(device);
+    final index = _devices.indexWhere((d) => d.remoteId == remoteId);
+    if (index < 0) {
+      _devices.add(device);
+    } else {
+      _devices[index] = device;
+    }
     await _flush();
     return device;
   }
@@ -121,20 +136,12 @@ class KnownDevicesStore extends ChangeNotifier {
     await _flush();
   }
 
-  /// Désigne (ou retire) le cardio principal.
-  ///
-  /// Exclusif : en désigner un détrône l'ancien, faute de quoi deux
-  /// « principaux » ramèneraient exactement le mélange qu'on voulait éviter.
-  Future<void> setPrimaryHeartRate(String remoteId, bool primary) async {
-    if (byId(remoteId) == null) return;
-    _devices = [
-      for (final device in _devices)
-        device.copyWith(
-          primaryHeartRate: device.remoteId == remoteId
-              ? primary
-              : (primary ? false : device.primaryHeartRate),
-        ),
-    ];
+  /// Déplace un appareil dans le classement. [to] est sa position une fois
+  /// retiré de [from].
+  Future<void> reorder(int from, int to) async {
+    if (from < 0 || from >= _devices.length) return;
+    final device = _devices.removeAt(from);
+    _devices.insert(to.clamp(0, _devices.length), device);
     await _flush();
   }
 
@@ -176,7 +183,6 @@ class KnownDevicesStore extends ChangeNotifier {
   Future<void> _writing = Future<void>.value();
 
   Future<void> _flush() async {
-    _sort(_devices);
     notifyListeners();
     // Copie : l'écriture est différée, et la liste peut bouger d'ici là.
     final snapshot = [..._devices];
@@ -200,17 +206,5 @@ class KnownDevicesStore extends ChangeNotifier {
       // la liste en mémoire reste juste, seul le prochain démarrage l'oubliera.
       debugPrint('[devices] écriture impossible : $e');
     }
-  }
-
-  /// Plus récemment connecté en tête ; les jamais-connectés à la fin.
-  static void _sort(List<KnownDevice> devices) {
-    devices.sort((a, b) {
-      final left = a.lastConnectedAt;
-      final right = b.lastConnectedAt;
-      if (left == null && right == null) return a.name.compareTo(b.name);
-      if (left == null) return 1;
-      if (right == null) return -1;
-      return right.compareTo(left);
-    });
   }
 }

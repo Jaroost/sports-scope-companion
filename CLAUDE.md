@@ -66,10 +66,13 @@ direct ce qu'il voit (`attachNow`). À ne pas défaire :
 
 ### Hub
 
-- **Cardio principal** (`KnownDevice.primaryHeartRate`, exclusif) filtré par
-  `PrimarySourceGate` avant `samples`. Relève par les autres après 5 s sans
-  mesure utile ; **un zéro n'est pas une mesure**. Sans principal : la dernière
-  mesure gagne.
+- **Classement des capteurs** : l'ordre de `known_devices.json` (glissé sur la
+  page Capteurs, `KnownDevicesStore.rankOf`) ; nouveau venu en dernier, une
+  reconnexion ne déplace rien. `SourcePriorityGate` (un par type de mesure,
+  boutons et batterie exclus) filtre avant `samples` : le mieux classé qui parle
+  l'emporte, relève après 5 s sans mesure utile ; **un pouls nul n'est pas une
+  mesure** (zéro watt ou tour, si). `RelayGate`, calibration puissance et
+  `brakeConnection` suivent le même ordre.
 - **TTL d'affichage 8 s** (`displayTtl`, sous le `sensorTtl` 10 s de
   l'enregistreur) : un capteur muet s'affiche `—`. Di2 n'expire pas, radar a sa
   péremption (`radarViewFor`, 6 s).

@@ -14,7 +14,7 @@ typedef PowerCalibrationRunner = Future<PowerCalibrationResult> Function();
 
 /// Le capteur qu'on calibrerait maintenant : puissance et connecté.
 ///
-/// Le premier trouvé — un vélo n'a qu'un capteur de puissance, et poser la
+/// Le mieux classé des connectés — celui dont on lit les watts, et poser la
 /// question au bord de la route coûterait plus qu'elle ne rapporte.
 SensorConnection? powerCalibrationTarget(SensorHub hub) {
   for (final connection in hub.connectionsWith(SensorKind.power)) {

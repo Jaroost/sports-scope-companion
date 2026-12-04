@@ -211,66 +211,84 @@ class _SensorsPageState extends State<SensorsPage> {
           ),
         ],
       ),
-      body: ListView(
+      // La liste réordonnable porte toute la page : elle défile ainsi toute
+      // seule quand on traîne un capteur vers un bord.
+      body: ReorderableListView.builder(
         padding: EdgeInsets.fromLTRB(
           12,
           12,
           12,
           12 + MediaQuery.paddingOf(context).bottom,
         ),
-        children: [
-          // Bluetooth éteint, capteurs muets : autant le dire, sinon la page
-          // ressemble à une panne de l'appli.
-          if (_adapterState == BluetoothAdapterState.off)
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(
-                leading: const Icon(Icons.bluetooth_disabled),
-                title: const Text('Bluetooth éteint'),
-                subtitle: const Text(
-                    'Les capteurs se rattacheront seuls une fois activé.'),
-                trailing: TextButton(
-                  onPressed: () => FlutterBluePlus.turnOn(),
-                  child: const Text('Activer'),
+        buildDefaultDragHandles: false,
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Bluetooth éteint, capteurs muets : autant le dire, sinon la page
+            // ressemble à une panne de l'appli.
+            if (_adapterState == BluetoothAdapterState.off)
+              Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: ListTile(
+                  leading: const Icon(Icons.bluetooth_disabled),
+                  title: const Text('Bluetooth éteint'),
+                  subtitle: const Text(
+                      'Les capteurs se rattacheront seuls une fois activé.'),
+                  trailing: TextButton(
+                    onPressed: () => FlutterBluePlus.turnOn(),
+                    child: const Text('Activer'),
+                  ),
                 ),
               ),
-            ),
-          // Les valeurs en direct vivent ici (elles étaient sur l'accueil) : c'est la page où
-          // l'on vérifie qu'un capteur parle — au-dessus de la liste, qu'on lit juste après.
-          LiveValuesCard(hub: _hub, drivetrain: Drivetrain.road),
-          const SizedBox(height: 16),
-          RelayCard(relay: widget.relay, settings: widget.relaySettings),
-          const SizedBox(height: 16),
-          _sectionTitle('Mes capteurs'),
-          if (known.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                'Aucun capteur appairé. Réveille-les puis lance un scan.',
-                textAlign: TextAlign.center,
+            // Les valeurs en direct vivent ici (elles étaient sur l'accueil) : c'est la page où
+            // l'on vérifie qu'un capteur parle — au-dessus de la liste, qu'on lit juste après.
+            LiveValuesCard(hub: _hub, drivetrain: Drivetrain.road),
+            const SizedBox(height: 16),
+            RelayCard(relay: widget.relay, settings: widget.relaySettings),
+            const SizedBox(height: 16),
+            _sectionTitle('Mes capteurs'),
+            if (known.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Aucun capteur appairé. Réveille-les puis lance un scan.',
+                  textAlign: TextAlign.center,
+                ),
               ),
-            ),
-          for (final device in known) _knownTile(device),
-          const SizedBox(height: 16),
-          if (pending.isNotEmpty) ...[
-            _sectionTitle('Connexion en cours'),
-            for (final connection in pending) _connectionTile(connection),
-            const SizedBox(height: 16),
+            if (known.length > 1)
+              const Text(
+                'Du plus important au moins important : quand deux capteurs '
+                'donnent la même mesure, le plus haut qui répond l\'emporte.',
+              ),
           ],
-          _sectionTitle(_scanning ? 'Scan en cours…' : 'Appareils détectés'),
-          if (discovered.isEmpty && !_scanning)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('Réveille tes capteurs puis lance un scan.',
-                  textAlign: TextAlign.center),
-            ),
-          for (final result in discovered) _scanTile(result),
-          if (_recentFrames.isNotEmpty) ...[
+        ),
+        itemCount: known.length,
+        itemBuilder: (context, index) => _knownTile(known[index], index),
+        onReorderItem: _devices.reorder,
+        footer: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             const SizedBox(height: 16),
-            _sectionTitle('Trames brutes'),
-            for (final frame in _recentFrames) _frameTile(frame),
+            if (pending.isNotEmpty) ...[
+              _sectionTitle('Connexion en cours'),
+              for (final connection in pending) _connectionTile(connection),
+              const SizedBox(height: 16),
+            ],
+            _sectionTitle(_scanning ? 'Scan en cours…' : 'Appareils détectés'),
+            if (discovered.isEmpty && !_scanning)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Text('Réveille tes capteurs puis lance un scan.',
+                    textAlign: TextAlign.center),
+              ),
+            for (final result in discovered) _scanTile(result),
+            if (_recentFrames.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _sectionTitle('Trames brutes'),
+              for (final frame in _recentFrames) _frameTile(frame),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -284,7 +302,7 @@ class _SensorsPageState extends State<SensorsPage> {
   ///
   /// La ligne existe même quand l'appareil est éteint : c'est tout l'intérêt de
   /// s'en souvenir, on voit ce qui manque avant de partir.
-  Widget _knownTile(KnownDevice known) {
+  Widget _knownTile(KnownDevice known, int index) {
     final connection = _hub.connectionFor(DeviceIdentifier(known.remoteId));
 
     Widget tile(SensorStatus? status) {
@@ -307,14 +325,12 @@ class _SensorsPageState extends State<SensorsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SensorKindIcons(known.kinds),
-            Text([
-              if (known.primaryHeartRate) 'Cardio principal',
-              sensorStatusLabel(status, autoConnect: known.autoConnect),
-            ].join(' · ')),
+            Text(sensorStatusLabel(status, autoConnect: known.autoConnect)),
           ],
         ),
         isThreeLine: true,
-        trailing: PopupMenuButton<String>(
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          PopupMenuButton<String>(
           // `onSelected` se déclenche pendant que la route du menu se referme
           // encore (son animation de sortie n'est pas finie) : y ouvrir une
           // autre route dans la foulée — notre boîte « Renommer » — plante
@@ -329,9 +345,6 @@ class _SensorsPageState extends State<SensorsPage> {
                 _forget(known);
               case 'rename':
                 _rename(known);
-              case 'primary_hr':
-                _devices.setPrimaryHeartRate(
-                    known.remoteId, !known.primaryHeartRate);
               case 'auto':
                 _devices.setAutoConnect(known.remoteId, !known.autoConnect);
               case 'connect':
@@ -375,15 +388,6 @@ class _SensorsPageState extends State<SensorsPage> {
               const PopupMenuItem(
                   value: 'trainer', child: Text('Calibrer la puissance (vélo)')),
             const PopupMenuItem(value: 'rename', child: Text('Renommer')),
-            // Seulement sur ce qui mesure le cardio : sur un radar, la commande
-            // ne voudrait rien dire.
-            if (known.kinds.contains(SensorKind.heartRate))
-              PopupMenuItem(
-                value: 'primary_hr',
-                child: Text(known.primaryHeartRate
-                    ? 'Ne plus être le cardio principal'
-                    : 'Cardio principal'),
-              ),
             PopupMenuItem(
               value: 'auto',
               child: Text(known.autoConnect
@@ -392,14 +396,31 @@ class _SensorsPageState extends State<SensorsPage> {
             ),
             const PopupMenuItem(value: 'forget', child: Text('Oublier')),
           ],
-        ),
+          ),
+          // Une poignée et non l'appui long sur la ligne : on voit que la liste
+          // se classe, et un doigt qui fait défiler ne déplace rien.
+          if (_devices.devices.length > 1)
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(Icons.drag_handle),
+              ),
+            ),
+        ]),
       );
     }
 
-    if (connection == null) return tile(null);
-    return ValueListenableBuilder<SensorStatus>(
-      valueListenable: connection.status,
-      builder: (context, status, _) => tile(status),
+    // La clé et le Material suivent la ligne pendant qu'on la déplace.
+    return Material(
+      key: ValueKey(known.remoteId),
+      type: MaterialType.transparency,
+      child: connection == null
+          ? tile(null)
+          : ValueListenableBuilder<SensorStatus>(
+              valueListenable: connection.status,
+              builder: (context, status, _) => tile(status),
+            ),
     );
   }
 

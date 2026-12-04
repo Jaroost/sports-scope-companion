@@ -165,7 +165,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
   /// passe de la page de diagnostic à la navigation, et un lien entrant peut
   /// ouvrir la navigation sans repasser par la page des capteurs.
   late final _hub = SensorHub(
-    primaryHeartRateOf: () => widget.devices.primaryHeartRateId,
+    rankOf: widget.devices.rankOf,
     trainerCalibration: widget.trainerCalibration,
   );
 

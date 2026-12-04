@@ -25,13 +25,19 @@ SensorKind? relayKindOf(String characteristicUuid) {
 ///
 /// Une caractéristique de mesure est un **flux cumulatif** (tours de manivelle,
 /// tours de roue) : tricoter deux capteurs dedans donne au récepteur des deltas
-/// absurdes. La première source vue garde donc la main, et ne la perd qu'après
-/// [silence] sans trame — alors une autre prend la suite. Pur : l'horodatage
-/// vient de la trame.
+/// absurdes. Une source garde donc la main, et ne la cède qu'à un capteur mieux
+/// classé ou après [silence] sans trame. Pur : l'horodatage vient de la trame.
 class RelayGate {
-  RelayGate({this.silence = const Duration(seconds: 5)});
+  RelayGate({
+    this.silence = const Duration(seconds: 5),
+    int Function(String source)? rankOf,
+  }) : _rankOf = rankOf ?? ((_) => 0);
 
   final Duration silence;
+
+  /// Le classement du cycliste, pour que la montre lise le même capteur que
+  /// l'écran.
+  final int Function(String source) _rankOf;
 
   final _owner = <SensorKind, ({String source, DateTime at})>{};
 
@@ -40,6 +46,7 @@ class RelayGate {
     final current = _owner[kind];
     if (current == null ||
         current.source == src ||
+        _rankOf(src) < _rankOf(current.source) ||
         at.difference(current.at) > silence) {
       _owner[kind] = (source: src, at: at);
       return true;

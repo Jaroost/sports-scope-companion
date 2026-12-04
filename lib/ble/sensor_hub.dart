@@ -4,11 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'decoders/di2.dart';
-import 'primary_source_gate.dart';
 import 'samples.dart';
 import 'sensor_connection.dart';
 import 'sensor_profile.dart';
 import 'sensor_uuids.dart';
+import 'source_priority_gate.dart';
 import 'trainer_calibration_store.dart';
 
 /// Agrège plusieurs capteurs en un seul flux d'échantillons.
@@ -19,19 +19,22 @@ import 'trainer_calibration_store.dart';
 /// sortie.
 class SensorHub {
   SensorHub({
-    String? Function()? primaryHeartRateOf,
+    int Function(String remoteId)? rankOf,
     this.trainerCalibration,
-  }) : _primaryHeartRateOf = primaryHeartRateOf ?? (() => null);
+  }) : rankOf = rankOf ?? ((_) => 0);
 
   /// Les relevés qui corrigent la puissance d'un vélo d'appartement imprécis
   /// (`null` : aucune correction, comme avant).
   final TrainerCalibrationStore? trainerCalibration;
 
-  /// L'appareil désigné « cardio principal » (`KnownDevice.primaryHeartRate`).
-  /// Une fonction et non une valeur : il se choisit sur la page des capteurs,
-  /// pendant que le hub tourne déjà.
-  final String? Function() _primaryHeartRateOf;
-  final _heartRateGate = PrimarySourceGate();
+  /// Le rang d'un appareil dans le classement du cycliste, 0 en tête
+  /// (`KnownDevicesStore.rankOf`). Une fonction et non une liste : il se change
+  /// sur la page des capteurs, pendant que le hub tourne déjà.
+  final int Function(String remoteId) rankOf;
+
+  /// Un arbitre par type de mesure : le mieux classé en cardio ne doit pas
+  /// faire taire la puissance d'un autre appareil.
+  final _gates = <Type, SourcePriorityGate>{};
 
   final _connections = <SensorConnection>[];
   final _samples = StreamController<SensorSample>.broadcast();
@@ -76,21 +79,25 @@ class SensorHub {
   /// chose dans les deux cas.
   final latestRadar = ValueNotifier<RadarSample?>(null);
 
-  /// Les connexions qui portent cette capacité, dans l'ordre d'ajout.
+  /// Les connexions qui portent cette capacité, la mieux classée en tête.
   ///
   /// Sur les capacités *détectées*, jamais sur ce que l'appareil annonçait au
   /// scan : c'est la découverte des services qui fait foi.
   List<SensorConnection> connectionsWith(SensorKind kind) => [
-        for (final connection in _connections)
+        for (final connection in _rankedConnections)
           if (connection.detectedKinds.value.contains(kind)) connection,
       ];
 
+  List<SensorConnection> get _rankedConnections => [..._connections]..sort(
+      (a, b) => rankOf(a.device.remoteId.str)
+          .compareTo(rankOf(b.device.remoteId.str)));
+
   /// Le vélo dont le niveau de frein se règle à la main : celui qui publie sa
   /// puissance sans FTMS (donc sans résistance lisible). Un appareil connecté
-  /// passe avant un autre ; `null` s'il n'y en a aucun.
+  /// passe avant un autre, puis le classement tranche ; `null` s'il n'y en a aucun.
   SensorConnection? get brakeConnection {
     SensorConnection? fallback;
-    for (final connection in _connections) {
+    for (final connection in _rankedConnections) {
       final kinds = connection.detectedKinds.value;
       if (!kinds.contains(SensorKind.power) ||
           kinds.contains(SensorKind.trainer)) {
@@ -208,12 +215,17 @@ class SensorHub {
     // Filtré ici, avant `_samples` : l'enregistreur et le pont lisent ce flux,
     // pas `latestHeartRate`, et la relève doit valoir pour eux aussi. Les
     // trames brutes, elles, passent toutes — c'est l'outil de diagnostic.
-    if (sample is HeartRateSample &&
-        !_heartRateGate.accept(
+    // Les boutons sont des impulsions et la batterie est propre à chaque
+    // appareil : rien à départager.
+    if (sample is! RemoteButtonSample &&
+        sample is! BatterySample &&
+        !(_gates[sample.runtimeType] ??= SourcePriorityGate()).accept(
           source: source.device.remoteId.str,
-          primary: _primaryHeartRateOf(),
+          rankOf: rankOf,
           at: sample.at,
-          live: sample.bpm > 0,
+          // Un pouls nul n'est pas une mesure ; zéro watt ou zéro tour, en
+          // roue libre, en est une.
+          live: sample is! HeartRateSample || sample.bpm > 0,
         )) {
       return;
     }
