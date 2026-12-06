@@ -171,6 +171,7 @@ class RideRecorder extends ChangeNotifier {
   DateTime? _heartRateAt;
   int? _power;
   DateTime? _powerAt;
+  double? _balanceLeft;
   double? _cadence;
   DateTime? _cadenceAt;
   double? _wheelSpeedMps;
@@ -216,6 +217,17 @@ class RideRecorder extends ChangeNotifier {
   /// simple pour la plupart, un delta de cumul pour vitesse/vitesse
   /// ascensionnelle — voir sa doc).
   final cadenceTrack = RideMetricTrack();
+
+  /// Part de la puissance poussée par la jambe gauche (%), pour la moyenne de
+  /// l'équilibre G/D ([MetricId.powerBalanceAvg]). Seuls les capteurs à double
+  /// mesure la publient : sans eux la piste reste vide.
+  final balanceTrack = RideMetricTrack();
+  double _balanceSum = 0;
+  int _balanceCount = 0;
+
+  /// L'équilibre gauche moyen depuis le départ, hors arrêts — `null` tant
+  /// qu'aucune mesure n'est arrivée.
+  double? get avgBalanceLeft => _balanceCount == 0 ? null : _balanceSum / _balanceCount;
   final speedTrack = RideMetricTrack();
   final altitudeTrack = RideMetricTrack();
   final gradeTrack = RideMetricTrack();
@@ -397,6 +409,9 @@ class RideRecorder extends ChangeNotifier {
     heartRateTrack.reset();
     powerTrack.reset();
     cadenceTrack.reset();
+    balanceTrack.reset();
+    _balanceSum = 0;
+    _balanceCount = 0;
     speedTrack.reset();
     altitudeTrack.reset();
     gradeTrack.reset();
@@ -678,6 +693,13 @@ class RideRecorder extends ChangeNotifier {
     heartRateTrack.add(_recordedSeconds, point.heartRate, moving: rolling);
     powerTrack.add(_recordedSeconds, point.power, moving: rolling);
     cadenceTrack.add(_recordedSeconds, point.cadence, moving: rolling);
+    // Même péremption que la puissance dont elle est la répartition.
+    final balance = point.power == null ? null : _balanceLeft;
+    balanceTrack.add(_recordedSeconds, balance, moving: rolling);
+    if (balance != null && rolling) {
+      _balanceSum += balance;
+      _balanceCount++;
+    }
     speedTrack.add(_recordedSeconds, point.speedMps);
     altitudeTrack.add(_recordedSeconds, stats.currentAltitudeM, moving: rolling);
     gradeTrack.add(_recordedSeconds, stats.gradePercent, moving: rolling);
@@ -777,9 +799,10 @@ class RideRecorder extends ChangeNotifier {
       case HeartRateSample(:final bpm):
         _heartRate = bpm;
         _heartRateAt = sample.at;
-      case PowerSample(:final watts):
+      case PowerSample(:final watts, :final balanceLeftPercent):
         _power = watts;
         _powerAt = sample.at;
+        _balanceLeft = balanceLeftPercent;
       case CadenceSample(:final rpm):
         _cadence = rpm;
         _cadenceAt = sample.at;
@@ -823,6 +846,7 @@ class RideRecorder extends ChangeNotifier {
     _heartRateAt = null;
     _power = null;
     _powerAt = null;
+    _balanceLeft = null;
     _cadence = null;
     _cadenceAt = null;
     _wheelSpeedMps = null;

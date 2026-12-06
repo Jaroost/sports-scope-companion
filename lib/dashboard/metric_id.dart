@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -56,6 +58,7 @@ enum MetricId {
   powerMax('power_max', 'Puissance max', 'W', Icons.bolt),
   powerMin('power_min', 'Puissance minimum', 'W', Icons.bolt),
   powerBalance('power_balance', 'Équilibre G/D', '%', Icons.balance),
+  powerBalanceAvg('power_balance_avg', 'Équilibre G/D moyen', '%', Icons.balance),
   cadence('cadence', 'Cadence', 'tr/min', Icons.autorenew),
   cadenceAvg('cadence_avg', 'Cadence moyenne', 'tr/min', Icons.autorenew),
   cadenceMax('cadence_max', 'Cadence max', 'tr/min', Icons.autorenew),
@@ -86,7 +89,12 @@ enum MetricId {
   efficiencyFactor('efficiency_factor', 'Facteur d\'efficacité', '', Icons.insights),
   variabilityIndex('variability_index', 'Indice de variabilité', '', Icons.show_chart),
   aerobicDecoupling('decoupling', 'Découplage aérobie', '%', Icons.timeline),
-  wprimeBalance('wprime_balance', 'Réserve W′', 'kJ', Icons.battery_charging_full);
+  wprimeBalance('wprime_balance', 'Réserve W′', 'kJ', Icons.battery_charging_full),
+
+  /// L'heure murale, **réservée aux cases de bandeau et d'encoche** : le site
+  /// ne l'accepte pas dans un bloc `metric` de grille (où l'horloge est son
+  /// propre genre, `ClockBlock`).
+  clock('clock', 'Horloge', '', Icons.access_time);
 
   const MetricId(this.key, this.name, this.unit, this.icon);
 
@@ -255,6 +263,7 @@ enum MetricId {
         ],
       MetricId.cadence => [sources.hub.latestCadence],
       MetricId.powerBalance => [sources.hub.latestPowerBalance],
+      MetricId.powerBalanceAvg => [sources.recorder],
       MetricId.gears ||
       MetricId.chainringPosition ||
       MetricId.sprocketPosition ||
@@ -271,6 +280,8 @@ enum MetricId {
       // L'heure d'arrivée en sort par simple addition (`now + reste`), mêmes
       // sources.
       MetricId.routeEta || MetricId.routeArrivalTime => [sources.recorder, if (nav != null) nav],
+      // Aucun capteur ne la fait changer : seul un tic la rafraîchit.
+      MetricId.clock => [_ClockTicker.instance],
       // Le chiffre ne dépend que de l'enregistreur, mais la plage de la jauge
       // dynamique (parcouru → total de l'itinéraire) suit aussi la page :
       // c'est elle qui publie ce qu'il en reste ([liveRangeOf]).
@@ -408,6 +419,7 @@ enum MetricId {
         ),
       MetricId.powerBalance =>
         _balanceReading(sources.hub.latestPowerBalance.value),
+      MetricId.powerBalanceAvg => _balanceReading(_balanceAvg(sources, computeWindowS)),
       MetricId.cadence => MetricReading(
           sources.hub.latestCadence.value?.round().toString(),
           numericValue: sources.hub.latestCadence.value,
@@ -480,6 +492,7 @@ enum MetricId {
       MetricId.variabilityIndex => _variabilityIndexReading(stats),
       MetricId.aerobicDecoupling => _decouplingReading(stats),
       MetricId.wprimeBalance => _wprimeReading(sources),
+      MetricId.clock => MetricReading(formatClockHm(DateTime.now())),
     };
   }
 
@@ -931,6 +944,17 @@ enum MetricId {
   /// L'équilibre gauche/droite sous la forme lue sur un compteur — les deux
   /// pourcentages côte à côte, pas un seul chiffre qu'il faudrait soustraire
   /// de 100 pour connaître l'autre jambe.
+  /// L'équilibre gauche moyen : depuis le départ, ou sur les [computeWindowS]
+  /// dernières secondes. Sur un tour, la piste de la sortie ne dit rien du
+  /// tour : pas de valeur plutôt qu'une moyenne qui n'est pas la sienne.
+  static double? _balanceAvg(MetricSources sources, int? computeWindowS) {
+    if (sources.lap != null) return null;
+    final windowS = _effectiveWindowS(sources, computeWindowS);
+    return windowS == null
+        ? sources.recorder.avgBalanceLeft
+        : _windowedMean(sources.recorder.balanceTrack, windowS);
+  }
+
   static MetricReading _balanceReading(double? leftPercent) {
     if (leftPercent == null) return const MetricReading(null);
     final left = leftPercent.round();
@@ -971,6 +995,30 @@ enum MetricId {
 
   static String _decimal(double value) =>
       value.toStringAsFixed(1).replaceAll('.', ',');
+}
+
+/// Un tic par seconde pour [MetricId.clock], **seulement tant qu'une case
+/// l'écoute** : sans abonné, aucun minuteur ne tourne.
+class _ClockTicker extends ChangeNotifier {
+  _ClockTicker._();
+  static final instance = _ClockTicker._();
+
+  Timer? _timer;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
 }
 
 /// D'où les mesures se lisent.

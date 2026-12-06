@@ -611,6 +611,9 @@ class MetricView extends StatelessWidget {
   static const _defaultColor = Color(0xFF26A69A);
 
   Widget _gaugeRow(MetricReading reading) {
+    if (metric == MetricId.powerBalance || metric == MetricId.powerBalanceAvg) {
+      return _balanceBar(reading);
+    }
     final zones = metric.zonesOf(sources.riderProfile.profile);
     if (zones.isNotEmpty) return _zoneGaugeBar(reading, zones);
     if (min != null && max != null) return _rangeGaugeBar(reading);
@@ -624,6 +627,51 @@ class MetricView extends StatelessWidget {
     }
 
     return const SizedBox.shrink();
+  }
+
+  /// L'équilibre gauche / droite : une barre coupée en deux à la proportion
+  /// poussée par chaque jambe, repère fixe au milieu (50 %). Pas une jauge de
+  /// progression — il n'y a ni plage ni zone, seulement un partage. Sans
+  /// mesure, la piste reste vide plutôt que de deviner 50 / 50.
+  Widget _balanceBar(MetricReading reading) {
+    final left = reading.numericValue?.clamp(0.0, 100.0);
+    final barHeight = BlockMetrics.natural.barHeight * gaugeThickness.factor;
+    final leftColor = gaugeColor ?? _defaultColor;
+    const rightColor = Color(0xFFFFA726);
+
+    return SizedBox(
+      height: barHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(barHeight / 2),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: ColoredBox(color: Colors.white12)),
+                if (left != null) ...[
+                  Positioned(left: 0, top: 0, bottom: 0, width: width * left / 100, child: ColoredBox(color: leftColor)),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: width * (100 - left) / 100,
+                    child: const ColoredBox(color: rightColor),
+                  ),
+                ],
+                Positioned(
+                  left: width / 2 - 1,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  child: const ColoredBox(color: Colors.white70),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// La jauge de zones : un palier par zone du cycliste, chacun de la couleur
