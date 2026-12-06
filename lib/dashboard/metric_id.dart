@@ -12,11 +12,14 @@ import '../recording/ride_lap.dart';
 import '../recording/ride_metric_track.dart';
 import '../recording/ride_recorder.dart';
 import '../recording/ride_stats.dart';
+import '../ride/battery_status.dart';
 import '../ride/climb_profile.dart';
+import '../ride/live_share.dart';
 import '../ride/nav_state.dart';
 import '../ride/route_climbs.dart';
 import '../ride/route_profile.dart';
 import '../ride/route_resupply.dart';
+import '../ride/route_sun.dart';
 import '../ride/stopwatch_registry.dart';
 import '../training/ride_load.dart';
 import '../training/training_budget_store.dart';
@@ -90,6 +93,8 @@ enum MetricId {
   variabilityIndex('variability_index', 'Indice de variabilité', '', Icons.show_chart),
   aerobicDecoupling('decoupling', 'Découplage aérobie', '%', Icons.timeline),
   wprimeBalance('wprime_balance', 'Réserve W′', 'kJ', Icons.battery_charging_full),
+  phoneAutonomy('phone_autonomy', 'Autonomie du téléphone', '', Icons.battery_5_bar),
+  batteryMargin('battery_margin', 'Marge batterie', '', Icons.battery_alert),
 
   /// L'heure murale, **réservée aux cases de bandeau et d'encoche** : le site
   /// ne l'accepte pas dans un bloc `metric` de grille (où l'horloge est son
@@ -260,6 +265,16 @@ enum MetricId {
       MetricId.wprimeBalance => [
           if (sources.wPrime != null) sources.wPrime!,
           sources.riderProfile,
+        ],
+      // Le temps de batterie restant descend à la seconde alors que le
+      // pourcentage ne change que tous les quelques minutes : l'enregistreur
+      // (tic régulier) rafraîchit, le notifieur apporte les nouveaux paliers.
+      // La marge croise en plus l'arrivée estimée, donc la page.
+      MetricId.phoneAutonomy => [sources.recorder, if (sources.battery != null) sources.battery!],
+      MetricId.batteryMargin => [
+          sources.recorder,
+          if (sources.battery != null) sources.battery!,
+          if (nav != null) nav,
         ],
       MetricId.cadence => [sources.hub.latestCadence],
       MetricId.powerBalance => [sources.hub.latestPowerBalance],
@@ -492,6 +507,8 @@ enum MetricId {
       MetricId.variabilityIndex => _variabilityIndexReading(stats),
       MetricId.aerobicDecoupling => _decouplingReading(stats),
       MetricId.wprimeBalance => _wprimeReading(sources),
+      MetricId.phoneAutonomy => MetricReading(_phoneAutonomy(sources, fmt)),
+      MetricId.batteryMargin => _batteryMarginReading(sources, fmt),
       MetricId.clock => MetricReading(formatClockHm(DateTime.now())),
     };
   }
@@ -850,6 +867,39 @@ enum MetricId {
     return eta == null ? null : formatClockHm(DateTime.now().add(eta));
   }
 
+  /// Le temps de batterie qu'il reste au téléphone, au rythme de décharge des
+  /// dernières minutes (voir [BatteryStatusNotifier.phoneAutonomy]). `null`
+  /// tant que le recul manque, ou en charge — jamais une durée devinée sur un
+  /// seul pourcentage.
+  static String? _phoneAutonomy(
+    MetricSources sources,
+    String Function(Duration) fmt,
+  ) {
+    final left = sources.battery?.phoneAutonomy;
+    return left == null ? null : fmt(left);
+  }
+
+  /// L'autonomie du téléphone moins le temps restant jusqu'à l'arrivée : positif
+  /// = de la marge, négatif = il sera à plat avant d'arriver. Le signe porte
+  /// l'essentiel, comme la pente ou le découplage. `numericValue` en minutes,
+  /// pour une jauge ou un fond conditionnel. `null` sans itinéraire suivi ou
+  /// sans estimation de décharge.
+  static MetricReading _batteryMarginReading(
+    MetricSources sources,
+    String Function(Duration) fmt,
+  ) {
+    final autonomy = sources.battery?.phoneAutonomy;
+    final eta = _etaDuration(sources);
+    if (autonomy == null || eta == null) return const MetricReading(null);
+    final margin = autonomy - eta;
+    final sign = margin.isNegative ? '−' : '+';
+    return MetricReading(
+      '$sign${fmt(margin.abs())}',
+      numericValue: margin.inSeconds / 60,
+      background: margin.isNegative ? const Color(0xFFD32F2F) : null,
+    );
+  }
+
   /// La lumière du jour qu'il reste avant le coucher du soleil, à la position
   /// GPS de l'enregistreur. `null` sans GPS (home-trainer) et une fois le
   /// soleil couché : un « 00:00 » se lirait comme un compte à rebours qui
@@ -1041,7 +1091,10 @@ class MetricSources {
     this.climbProfile,
     this.routeProfile,
     this.resupply,
+    this.sun,
+    this.liveShare,
     this.wPrime,
+    this.battery,
     this.stopwatches,
     this.lap,
   });
@@ -1106,12 +1159,25 @@ class MetricSources {
   /// [routeClimbs] — voir `ResupplyBlock`.
   final ValueListenable<RouteResupply>? resupply;
 
+  /// L'exposition au soleil des prochains kilomètres, poussée par la page
+  /// (message `sun_ahead`). **Nulle dans un profil sans carte**, même raison
+  /// que [routeClimbs] — voir [SunAheadCard].
+  final ValueListenable<RouteSunAhead?>? sun;
+
+  /// Le partage de position en direct ([LiveShareBlock]). **Nul dans un profil
+  /// sans carte** : c'est la page de navigation qui parle au site.
+  final LiveShareController? liveShare;
+
   /// Le W′ balance en direct, calculé sur le téléphone à partir du capteur de
   /// puissance et des seuils du site ([WPrimeBalance]). **Nul dans un profil
   /// sans capteur de puissance déclaré** ; son *contenu* peut aussi manquer
   /// (pas de CP connue), et [MetricId.read] le dit alors — jamais une réserve
   /// devinée. Ride-wide, jamais recadré sur un tour (comme [nav]).
   final WPrimeBalance? wPrime;
+
+  /// Les batteries, d'où sort l'autonomie du téléphone ([MetricId.phoneAutonomy]).
+  /// Nul hors coquille (aperçu) : la mesure s'abstient.
+  final BatteryStatusNotifier? battery;
 
   /// Les chronomètres de la sortie, par identité — voir [StopwatchBlock].
   /// Nul seulement hors coquille (aperçu) : le composant se grise alors.
@@ -1139,7 +1205,10 @@ class MetricSources {
         climbProfile: climbProfile,
         routeProfile: routeProfile,
         resupply: resupply,
+        sun: sun,
+        liveShare: liveShare,
         wPrime: wPrime,
+        battery: battery,
         stopwatches: stopwatches,
         lap: lap,
       );

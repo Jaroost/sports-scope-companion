@@ -123,6 +123,7 @@ class BatteryStatusNotifier extends ValueNotifier<List<BatteryStatus>> {
     if (phone != null) {
       _phoneSub = phone.batteryPercent().listen((percent) {
         _phonePercent = percent;
+        _trackPhoneDrain(percent);
         _rebuild();
       });
     }
@@ -140,6 +141,66 @@ class BatteryStatusNotifier extends ValueNotifier<List<BatteryStatus>> {
   /// `null` tant qu'aucune trame n'est arrivée : pas de ligne téléphone dans
   /// [_rebuild] jusque-là, même convention qu'un appareil BLE pas encore lu.
   int? _phonePercent;
+
+  /// Les paliers de la batterie du téléphone (instant, pourcentage), un par
+  /// changement de pourcentage — pas un par trame : seule la durée entre deux
+  /// pourcentages entiers dit quelque chose du rythme de décharge.
+  final _phoneSteps = <(DateTime, int)>[];
+
+  /// Fenêtre sur laquelle le rythme de décharge est mesuré. Assez longue pour
+  /// lisser un pic (navigation + écran allumé), assez courte pour suivre un
+  /// changement de régime (écran éteint en veille, charge d'appoint).
+  static const _drainWindow = Duration(minutes: 30);
+
+  /// Il faut avoir perdu au moins ces points, sur au moins cette durée, pour
+  /// oser une estimation : un seul pour cent perdu en deux minutes donnerait
+  /// une autonomie fantaisiste.
+  static const _minDrainPercent = 2;
+  static const _minDrainSpan = Duration(minutes: 4);
+
+  DateTime? _phoneEmptyAt;
+
+  /// L'instant estimé où le téléphone sera à plat, au rythme des
+  /// [_drainWindow] dernières minutes. `null` : pas de téléphone, en charge,
+  /// ou pas encore assez de recul. À lire avec `DateTime.now()` plutôt qu'une
+  /// durée figée — le pourcentage ne change que tous les quelques minutes,
+  /// la durée restante, elle, descend à chaque seconde.
+  DateTime? get phoneEmptyAt => _phoneEmptyAt;
+
+  /// Le temps de batterie restant au téléphone, ou `null` — voir
+  /// [phoneEmptyAt].
+  Duration? get phoneAutonomy {
+    final at = _phoneEmptyAt;
+    if (at == null) return null;
+    final left = at.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  void _trackPhoneDrain(int percent) {
+    final now = DateTime.now();
+    if (_phoneSteps.isNotEmpty) {
+      final last = _phoneSteps.last.$2;
+      if (percent == last) return;
+      // Le pourcentage remonte : le téléphone est en charge. Tout l'historique
+      // précédent décrit un autre régime, on repart de zéro.
+      if (percent > last) {
+        _phoneSteps.clear();
+        _phoneEmptyAt = null;
+      }
+    }
+    _phoneSteps.add((now, percent));
+    _phoneSteps.removeWhere((s) => now.difference(s.$1) > _drainWindow);
+
+    if (_phoneSteps.length < 2) return;
+    final first = _phoneSteps.first;
+    final lost = first.$2 - percent;
+    final span = now.difference(first.$1);
+    if (lost < _minDrainPercent || span < _minDrainSpan) return;
+
+    final secondsPerPercent = span.inMilliseconds / 1000 / lost;
+    _phoneEmptyAt =
+        now.add(Duration(seconds: (secondsPerPercent * percent).round()));
+  }
 
   /// Reconstruit les abonnements sur ce que le magasin connaît désormais —
   /// appelé à chaque changement du magasin, y compris une reconnexion.

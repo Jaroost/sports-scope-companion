@@ -32,7 +32,9 @@ import '../blocks/wind_block.dart';
 import '../blocks/lap_delta_block.dart';
 import '../blocks/fueling_block.dart';
 import '../blocks/stopwatch_block.dart';
+import '../blocks/live_share_block.dart';
 import '../blocks/resupply_block.dart';
+import '../blocks/sun_ahead_block.dart';
 import '../blocks/radar_block.dart';
 import '../blocks/recording_block.dart';
 import '../blocks/route_block.dart';
@@ -536,6 +538,18 @@ class DashboardPage extends StatelessWidget {
             intervalMin: fueling.intervalMin,
             color: fueling.color,
             textColor: fueling.textColor,
+          ),
+        final LiveShareBlock liveShare => LiveShareControl(
+            controller: sources.liveShare,
+            mode: liveShare.mode,
+            color: liveShare.color,
+            textColor: liveShare.textColor,
+          ),
+        final SunAheadBlock sunAhead => SunAheadCard(
+            sun: sources.sun,
+            nav: sources.nav,
+            color: sunAhead.color,
+            textColor: sunAhead.textColor,
           ),
         final ResupplyBlock resupply => ResupplyCard(
             resupply: sources.resupply,

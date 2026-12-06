@@ -11,6 +11,7 @@ import '../training/wprime_balance.dart';
 import '../account/site_session.dart';
 import '../ble/samples.dart';
 import '../ble/sensor_hub.dart';
+import '../dashboard/dashboard_block.dart' show LiveShareBlock, SunAheadBlock;
 import '../dashboard/companion_settings_store.dart';
 import '../dashboard/metric_id.dart';
 import '../dashboard/ride_preset.dart';
@@ -64,6 +65,8 @@ import 'ride_pages.dart';
 import 'route_climbs.dart';
 import 'route_profile.dart';
 import 'route_resupply.dart';
+import 'live_share.dart';
+import 'route_sun.dart';
 import 'stopwatch_registry.dart';
 import 'screen_policy.dart';
 import 'turn_proximity.dart';
@@ -283,6 +286,16 @@ class _RideShellPageState extends State<RideShellPage>
   /// `resupply`, voir route_resupply.dart). Lus par `ResupplyCard` ; sans
   /// carte, personne ne les alimente.
   final _resupply = RouteResupplyNotifier();
+
+  /// L'exposition au soleil des prochains kilomètres (message `sun_ahead`,
+  /// voir route_sun.dart). Lue par `SunAheadCard`.
+  final _sun = RouteSunNotifier();
+
+  /// Le partage de position en direct : l'ordre part à la page, qui parle au
+  /// site (message `live_share`, voir live_share.dart). Lu par `LiveShareControl`.
+  late final _liveShare = LiveShareController(
+    command: (on) => _web?.setLiveShare(on) ?? Future.value(),
+  );
 
   /// Le filtre POI choisi en roulant depuis la feuille, à rejouer après un
   /// rechargement de page (la page repart alors des préférences du compte).
@@ -1019,6 +1032,7 @@ class _RideShellPageState extends State<RideShellPage>
       riderProfile: widget.riderProfile,
       trainingBudget: widget.trainingBudget,
       wPrime: _wPrime,
+      battery: _battery,
       stopwatches: _stopwatches,
       drivetrain: widget.recorder.drivetrain,
       // Sans carte, aucune page ne publiera d'état : les mesures qui en
@@ -1030,6 +1044,8 @@ class _RideShellPageState extends State<RideShellPage>
       climbProfile: _preset.hasMap ? _climbProfile : null,
       routeProfile: _preset.hasMap ? _routeProfile : null,
       resupply: _preset.hasMap ? _resupply : null,
+      sun: _preset.hasMap ? _sun : null,
+      liveShare: _preset.hasMap ? _liveShare : null,
     );
 
     // Deux déclencheurs pour une seule décision : le pont pour les fronts, le
@@ -3178,6 +3194,14 @@ class _RideShellPageState extends State<RideShellPage>
         unawaited(_web?.setDataSaver(widget.dataSaver.enabled) ?? Future.value());
         unawaited(_web?.setFreeClimbProfile(_preset.climb.freeProfile) ?? Future.value());
         unawaited(_web?.setMapControls(_preset.mapControls) ?? Future.value());
+        // Le calcul du soleil (relief + forêts, tuiles à charger) n'est fait que
+        // pour un profil qui porte le bloc.
+        // Un partage démarré avant un rechargement de la page continue : on relit
+        // son état plutôt que de l'afficher « arrêté » à tort.
+        if (_preset.blocks.any((b) => b is LiveShareBlock)) {
+          unawaited(_web?.liveShareStatus() ?? Future.value());
+        }
+        unawaited(_web?.setSunAhead(_preset.blocks.any((b) => b is SunAheadBlock)) ?? Future.value());
         final nav = _preset.navigation;
         if (nav.hasRouting) {
           unawaited(_web?.setNavigationRouting(nav.routingSport!, nav.routingProfile!) ?? Future.value());
@@ -3284,6 +3308,10 @@ class _RideShellPageState extends State<RideShellPage>
         _nearbyPois.accept(message);
       case 'resupply':
         _resupply.accept(message);
+      case 'sun_ahead':
+        _sun.accept(message);
+      case 'live_share':
+        _liveShare.accept(message);
       case 'offline':
         _offline.accept(message);
         _maybeAutoDownloadOffline();
@@ -3385,6 +3413,8 @@ class _RideShellPageState extends State<RideShellPage>
     _routeProfile.dispose();
     _nearbyPois.dispose();
     _resupply.dispose();
+    _sun.dispose();
+    _liveShare.dispose();
     _climbExpanded.dispose();
     _offline.dispose();
     _pages.dispose();

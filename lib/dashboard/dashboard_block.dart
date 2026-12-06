@@ -126,6 +126,12 @@ sealed class DashboardBlock {
         ),
       'weather_compact' => WeatherCompactBlock(color: color, textColor: textColor),
       'wind' => WindBlock(color: color, textColor: textColor),
+      'sun_ahead' => SunAheadBlock(color: color, textColor: textColor),
+      'live_share' => LiveShareBlock(
+          mode: _modeOf(raw['mode'], LiveShareMode.values),
+          color: color,
+          textColor: textColor,
+        ),
       'lap_delta' => LapDeltaBlock(color: color, textColor: textColor),
       'resupply' => ResupplyBlock(
           mode: _modeOf(raw['mode'], ResupplyMode.values),
@@ -2000,6 +2006,62 @@ class WindBlock extends DashboardBlock {
   @override
   bool operator ==(Object other) =>
       other is WindBlock &&
+      other.color == color &&
+      other.textColor == textColor;
+
+  @override
+  int get hashCode => Object.hash(color, textColor);
+}
+
+/// Démarre / arrête le partage de position en direct (lien public) — voir
+/// [LiveShareControl] (`live_share_block.dart`). C'est la page de navigation qui
+/// parle au site : absent sans carte dans le profil.
+class LiveShareBlock extends DashboardBlock {
+  const LiveShareBlock({
+    this.mode = LiveShareMode.full,
+    super.color,
+    super.textColor,
+  });
+
+  final LiveShareMode mode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveShareBlock &&
+      other.mode == mode &&
+      other.color == color &&
+      other.textColor == textColor;
+
+  @override
+  int get hashCode => Object.hash(mode, color, textColor);
+}
+
+enum LiveShareMode with BlockMode {
+  /// Le bouton large.
+  full('full'),
+
+  /// L'icône seule, pour une cellule de grille.
+  compact('compact');
+
+  const LiveShareMode(this.key);
+
+  @override
+  final String key;
+}
+
+/// Soleil et ombre sur les prochains kilomètres du tracé suivi : une bande
+/// colorée (soleil, forêt, ombre du relief, nuit) et la prochaine bascule.
+///
+/// Vient de la page comme [ResupplyBlock] — le calcul (relief, masque des
+/// forêts, heure de passage) se fait côté site (`sunExposure.ts`), donc absent
+/// sans carte dans le profil. La page ne le calcule que si le profil porte ce
+/// bloc (`setSunAhead`). Un seul mode : une bande et une phrase.
+class SunAheadBlock extends DashboardBlock {
+  const SunAheadBlock({super.color, super.textColor});
+
+  @override
+  bool operator ==(Object other) =>
+      other is SunAheadBlock &&
       other.color == color &&
       other.textColor == textColor;
 

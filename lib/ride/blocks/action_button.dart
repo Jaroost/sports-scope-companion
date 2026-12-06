@@ -16,6 +16,7 @@ class DashboardActionButton extends StatelessWidget {
     required this.label,
     required this.compact,
     required this.onPressed,
+    this.onLongPress,
     this.barred = false,
     this.color,
     this.textColor,
@@ -25,6 +26,10 @@ class DashboardActionButton extends StatelessWidget {
   final String label;
   final bool compact;
   final VoidCallback? onPressed;
+
+  /// Appui long, pour un geste secondaire (ex. repartager le lien d'un partage
+  /// de position déjà actif). `null` : aucun.
+  final VoidCallback? onLongPress;
 
   /// [icon] barré en diagonale (voir [BarredIcon]) — le geste qui défait ce
   /// que [icon] propose, sans lui chercher un glyphe sans rapport.
@@ -57,6 +62,7 @@ class DashboardActionButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             onTap: onPressed,
+            onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(12),
             child: Center(
               child: _icon(
@@ -83,6 +89,7 @@ class DashboardActionButton extends StatelessWidget {
             foregroundColor: textColor,
           ),
           onPressed: onPressed,
+          onLongPress: onLongPress,
           icon: _icon(),
           label: Text(label, style: const TextStyle(fontSize: 16)),
         ),

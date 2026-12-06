@@ -11,7 +11,9 @@ import '../blocks/fueling_block.dart';
 import '../blocks/stopwatch_block.dart';
 import '../blocks/lap_delta_block.dart';
 import '../blocks/lap_summary_block.dart';
+import '../blocks/live_share_block.dart';
 import '../blocks/resupply_block.dart';
+import '../blocks/sun_ahead_block.dart';
 import '../blocks/mark_lap_block.dart';
 import '../blocks/metric_trend_block.dart';
 import '../blocks/metric_view.dart';
@@ -532,6 +534,18 @@ class _LapListBodyState extends State<LapListBody> {
           intervalMin: fueling.intervalMin,
           color: fueling.color,
           textColor: fueling.textColor,
+        ),
+      final LiveShareBlock liveShare => LiveShareControl(
+          controller: widget.sources.liveShare,
+          mode: liveShare.mode,
+          color: liveShare.color,
+          textColor: liveShare.textColor,
+        ),
+      final SunAheadBlock sunAhead => SunAheadCard(
+          sun: widget.sources.sun,
+          nav: widget.sources.nav,
+          color: sunAhead.color,
+          textColor: sunAhead.textColor,
         ),
       final ResupplyBlock resupply => ResupplyCard(
           resupply: widget.sources.resupply,
