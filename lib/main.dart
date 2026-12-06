@@ -664,6 +664,17 @@ ThemeData _appTheme() {
     surfaceContainerHigh: raised,
     surfaceContainerHighest: raised,
     surfaceTint: Colors.transparent,
+    // Les teintes « conteneur » du schéma généré (brun, vert olive, rose) jurent entre elles
+    // sur l'accueil : trois familles seulement, toutes dérivées de la carte — l'orange pour ce
+    // qu'on touche en premier, le rouge pour une alerte, le gris relevé pour le reste.
+    primaryContainer: Color.alphaBlend(orange.withValues(alpha: 0.22), card),
+    onPrimaryContainer: const Color(0xFFFFE0B2),
+    secondaryContainer: raised,
+    onSecondaryContainer: const Color(0xFFE3E3E3),
+    tertiaryContainer: raised,
+    onTertiaryContainer: const Color(0xFFE3E3E3),
+    errorContainer: Color.alphaBlend(const Color(0xFFF2564B).withValues(alpha: 0.25), card),
+    onErrorContainer: const Color(0xFFFFDAD6),
   );
   return ThemeData(
     colorScheme: scheme,
@@ -1248,6 +1259,7 @@ class _HomePageState extends State<HomePage>
                       icon: Icons.timer_outlined,
                       label: 'Entraînement',
                       onTap: _startWorkout,
+                      filled: true,
                     ),
                   ),
                 ],
@@ -1289,6 +1301,12 @@ class _HomePageState extends State<HomePage>
             ),
             _tab([
               _accountCard(),
+              // Les capteurs aussi dans les réglages : la même carte que sur l'accueil.
+              SensorStatusStrip(
+                devices: _devices,
+                hub: _hub,
+                onTap: _openSensors,
+              ),
               // Sans seuils, le bandeau de sortie n'affiche qu'un tiret à la
               // place des zones. Pas affiché en session anonyme : la carte de
               // l'onglet Départ dit déjà que rien n'est connecté.
@@ -1405,8 +1423,7 @@ class _HomePageState extends State<HomePage>
               child: _startTile(
                 icon: Icons.explore,
                 label: 'Navigation libre',
-                color: Colors.orange.shade700,
-                onColor: Colors.white,
+                filled: true,
                 onTap: () {
                   _syncProfiles();
                   _navigate(const NavigationTarget.free());
@@ -1579,7 +1596,6 @@ class _HomePageState extends State<HomePage>
           final lthr = profile.lthr != null ? '${profile.lthr} bpm' : '—';
 
           return Card(
-            color: Theme.of(context).colorScheme.tertiaryContainer,
             child: ListTile(
               leading: const Icon(Icons.stacked_bar_chart),
               title: Text('FTP $ftp · LTHR $lthr'),

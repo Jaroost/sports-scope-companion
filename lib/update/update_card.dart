@@ -29,7 +29,7 @@ class UpdateCard extends StatelessWidget {
         if (release == null) return const SizedBox.shrink();
 
         return Card(
-          color: Theme.of(context).colorScheme.tertiaryContainer,
+          color: Theme.of(context).colorScheme.primaryContainer,
           child: ListTile(
             leading: const Icon(Icons.system_update),
             title: Text('Version ${release.versionName} disponible'),
