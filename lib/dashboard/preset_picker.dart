@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
+import '../ui/full_screen_dialog.dart';
 import 'companion_settings_store.dart';
 import 'ride_preset.dart';
 
@@ -15,27 +16,25 @@ Future<void> choosePreset(
   BuildContext context,
   CompanionSettingsStore settings,
 ) async {
-  final key = await showModalBottomSheet<String>(
-    context: context,
-    // À l'écoute du magasin : un rafraîchissement lancé à l'ouverture de la feuille
+  final key = await showFullScreenDialog<String>(
+    context,
+    title: 'Profil de sortie',
+    // À l'écoute du magasin : un rafraîchissement lancé à l'ouverture
     // (`_HomePageState._syncProfiles`) met la liste à jour pendant qu'elle est ouverte.
     builder: (context) => ListenableBuilder(
       listenable: settings,
-      builder: (context, _) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final preset in settings.settings.presets)
-              ListTile(
-                leading: presetLeading(preset),
-                title: Text(preset.name),
-                subtitle: presetSubtitle(context, preset),
-                isThreeLine: preset.description != null,
-                selected: preset.key == settings.preset.key,
-                onTap: () => Navigator.of(context).pop(preset.key),
-              ),
-          ],
-        ),
+      builder: (context, _) => ListView(
+        children: [
+          for (final preset in settings.settings.presets)
+            ListTile(
+              leading: presetLeading(preset),
+              title: Text(preset.name),
+              subtitle: presetSubtitle(context, preset),
+              isThreeLine: preset.description != null,
+              selected: preset.key == settings.preset.key,
+              onTap: () => Navigator.of(context).pop(preset.key),
+            ),
+        ],
       ),
     ),
   );

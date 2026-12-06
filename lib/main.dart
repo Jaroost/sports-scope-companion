@@ -19,6 +19,8 @@ import 'ble/trainer_calibration_store.dart';
 import 'dashboard/companion_settings_fetch.dart';
 import 'dashboard/companion_settings_store.dart';
 import 'dashboard/preset_picker.dart';
+import 'ui/formats.dart';
+import 'ui/full_screen_dialog.dart';
 import 'dashboard/ride_preset.dart';
 import 'devices/device_linker.dart';
 import 'devices/adv_sniff_page.dart';
@@ -49,6 +51,7 @@ import 'recording/ride_recorder.dart';
 import 'recording/ride_store.dart';
 import 'recording/rides_sync_card.dart';
 import 'recording/rides_page.dart';
+import 'recording/ride_sync.dart';
 import 'training_program/training_program.dart';
 import 'training_program/training_program_catalog_store.dart';
 import 'training_program/training_program_fetch.dart';
@@ -761,7 +764,8 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with RouteAware {
+class _HomePageState extends State<HomePage>
+    with RouteAware, WidgetsBindingObserver {
   var _adapterState = BluetoothAdapterState.unknown;
   StreamSubscription<BluetoothAdapterState>? _adapterSub;
 
@@ -785,6 +789,27 @@ class _HomePageState extends State<HomePage> with RouteAware {
   /// de synchro de l'accueil relit alors le disque.
   var _ridesRevision = 0;
 
+  /// Le nombre de sorties (avec des points, hors celle qui roule) : la pastille
+  /// de l'onglet « Sorties ». Relu au lancement, quand l'enregistrement démarre
+  /// ou s'arrête (une sortie vient d'apparaître) et au retour de « Mes sorties »
+  /// (on a pu en supprimer).
+  var _ridesCount = 0;
+  var _recorderWasActive = false;
+
+  Future<void> _reloadRidesCount() async {
+    final sessions = await widget.rides.list();
+    final count =
+        syncableRides(sessions, activeId: _recorder.session?.id).length;
+    if (mounted && count != _ridesCount) setState(() => _ridesCount = count);
+  }
+
+  void _onRecorderChanged() {
+    final active = _recorder.isActive;
+    if (active == _recorderWasActive) return;
+    _recorderWasActive = active;
+    unawaited(_reloadRidesCount());
+  }
+
   void _openRides() {
     Navigator.of(context)
         .push(MaterialPageRoute<void>(
@@ -796,6 +821,7 @@ class _HomePageState extends State<HomePage> with RouteAware {
     ))
         .then((_) {
       if (mounted) setState(() => _ridesRevision++);
+      unawaited(_reloadRidesCount());
     });
   }
 
@@ -930,7 +956,11 @@ class _HomePageState extends State<HomePage> with RouteAware {
 
     // La navigation, elle aussi, constate l'état de la session : revenir d'une
     // sortie doit rafraîchir le bandeau ici.
+    WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_onSessionChanged);
+    _recorderWasActive = _recorder.isActive;
+    _recorder.addListener(_onRecorderChanged);
+    unawaited(_reloadRidesCount());
 
     // La reconnexion est déclenchée par l'état de l'adaptateur, pas par
     // `initState` : au lancement, `adapterStateNow` vaut encore `unknown` — il
@@ -979,10 +1009,33 @@ class _HomePageState extends State<HomePage> with RouteAware {
   void dispose() {
     routeObserver.unsubscribe(this);
     _keepAwake(false);
+    WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(_onSessionChanged);
+    _recorder.removeListener(_onRecorderChanged);
     _adapterSub?.cancel();
     // Le hub n'est pas fermé ici : il survit à cet écran.
     super.dispose();
+  }
+
+  /// Retour de l'appli au premier plan : un profil retouché sur le site pendant
+  /// qu'elle dormait est relu sans attendre le prochain tap sur un gros bouton.
+  ///
+  /// Seulement quand **l'accueil est l'écran visible** : en pleine sortie, la
+  /// navigation est empilée dessus et un profil qui change sous elle n'a rien à
+  /// y faire. Et pas plus d'une fois par [_resumeSyncEvery] — un aller-retour
+  /// rapide vers une autre appli ne vaut pas un WebView hors écran.
+  static const _resumeSyncEvery = Duration(minutes: 2);
+  DateTime? _lastResumeSync;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final now = DateTime.now();
+    final last = _lastResumeSync;
+    if (last != null && now.difference(last) < _resumeSyncEvery) return;
+    _lastResumeSync = now;
+    _syncProfiles();
   }
 
   void _onSessionChanged() {
@@ -1001,12 +1054,14 @@ class _HomePageState extends State<HomePage> with RouteAware {
   /// n'ont rien à faire dans un sélecteur.
   Future<void> _chooseNavigation() async {
     _syncProfiles();
-    final target = await showModalBottomSheet<NavigationTarget>(
-      context: context,
-      isScrollControlled: true,
+    final target = await showFullScreenDialog<NavigationTarget>(
+      context,
+      title: 'Naviguer',
       builder: (_) => NavigationPickerSheet(
         catalog: widget.routes,
         settings: widget.settings,
+        simulate: _simulate,
+        simulateFree: _simulateFree,
       ),
     );
 
@@ -1027,9 +1082,9 @@ class _HomePageState extends State<HomePage> with RouteAware {
   /// redemander au site.
   Future<void> _startWorkout() async {
     _syncProfiles();
-    final program = await showModalBottomSheet<TrainingProgram>(
-      context: context,
-      isScrollControlled: true,
+    final program = await showFullScreenDialog<TrainingProgram>(
+      context,
+      title: 'Entraînement',
       builder: (_) => WorkoutPickerSheet(
         catalog: widget.trainingPrograms,
         settings: widget.settings,
@@ -1066,216 +1121,416 @@ class _HomePageState extends State<HomePage> with RouteAware {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        // L'icône de l'appli devant le nom — la même que sur le lanceur (copie de
-        // `ic_launcher.png`, xxxhdpi, dans `assets/images/`).
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(7),
-              child: Image.asset('assets/images/app_icon.png', width: 30, height: 30),
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          // L'icône de l'appli devant le nom — la même que sur le lanceur (copie de
+          // `ic_launcher.png`, xxxhdpi, dans `assets/images/`).
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: Image.asset(
+                  'assets/images/app_icon.png',
+                  width: 30,
+                  height: 30,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text('Sports Scope'),
+            ],
+          ),
+          actions: [
+            IconButton(
+              onPressed: _openAccount,
+              // La couleur porte l'information : l'icône ne change pas, seul son
+              // état le fait — vert connecté, orange anonyme, gris inconnu.
+              icon: Icon(
+                Icons.account_circle,
+                color: switch (widget.session.signedIn) {
+                  true => Colors.teal,
+                  false => Colors.orange,
+                  null => null,
+                },
+              ),
+              tooltip: 'Compte',
             ),
-            const SizedBox(width: 10),
-            const Text('Sports Scope'),
+            IconButton(
+              onPressed: _openCompanionSettings,
+              icon: const Icon(Icons.settings),
+              tooltip: 'Réglages',
+            ),
+            // Bancs d'essai et journal : utiles en développement, pas au
+            // quotidien — regroupés pour ne pas noyer les boutons qu'on touche
+            // à chaque sortie (Compte).
+            PopupMenuButton<VoidCallback>(
+              icon: const Icon(Icons.bug_report_outlined),
+              tooltip: 'Debug',
+              onSelected: (action) => action(),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: _openRadarSimulator,
+                  child: const ListTile(
+                    leading: Icon(Icons.radar),
+                    title: Text('Simuler le radar'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _openClimbDebug,
+                  child: const ListTile(
+                    leading: Icon(Icons.landscape),
+                    title: Text('Simuler un col'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _openGattSniff,
+                  child: const ListTile(
+                    leading: Icon(Icons.bug_report),
+                    title: Text('Sniff GATT (D-Fly)'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _openAdvSniff,
+                  child: const ListTile(
+                    leading: Icon(Icons.wifi_tethering),
+                    title: Text('Sniff annonces BLE'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _openRemoteKeys,
+                  child: const ListTile(
+                    leading: Icon(Icons.settings_remote),
+                    title: Text('Télécommande'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _openDebugLog,
+                  child: const ListTile(
+                    leading: Icon(Icons.terminal),
+                    title: Text('Journal'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          bottom: TabBar(
+            tabs: [
+              const Tab(icon: Icon(Icons.directions_bike), text: 'Départ'),
+              Tab(
+                icon: Badge(
+                  isLabelVisible: _ridesCount > 0,
+                  label: Text('$_ridesCount'),
+                  child: const Icon(Icons.history),
+                ),
+                text: 'Sorties',
+              ),
+              const Tab(icon: Icon(Icons.tune), text: 'Réglages'),
+            ],
+          ),
+        ),
+        // Trois onglets plutôt qu'une liste unique : ce qu'on touche avant de
+        // partir (Départ), ce qu'on a roulé (Sorties), ce qu'on règle une fois
+        // (Réglages). Chaque onglet garde son état en vie : l'enregistrement et
+        // les capteurs ne doivent pas être reconstruits à chaque changement.
+        body: TabBarView(
+          children: [
+            _tab([
+              // En tête de tout : quand on revient d'une sortie, c'est la seule
+              // chose qu'on est venu chercher une fois le coup d'œil donné.
+              _resumeCard(),
+              // Bluetooth éteint, capteurs muets : autant le dire, sinon la page
+              // ressemble à une panne de l'appli.
+              if (_adapterState == BluetoothAdapterState.off)
+                Card(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: ListTile(
+                    leading: const Icon(Icons.bluetooth_disabled),
+                    title: const Text('Bluetooth éteint'),
+                    subtitle: const Text(
+                      'Les capteurs se rattacheront seuls une fois activé.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => FlutterBluePlus.turnOn(),
+                      child: const Text('Activer'),
+                    ),
+                  ),
+                ),
+              // Une navigation anonyme n'a l'air de rien : la carte s'affiche,
+              // mais sans les itinéraires du compte, avec le fond de carte par
+              // défaut et des POI muets. Autant le dire au départ.
+              if (widget.session.signedIn == false)
+                Card(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  child: ListTile(
+                    leading: const Icon(Icons.person_off),
+                    title: const Text('Non connecté au site'),
+                    subtitle: const Text(
+                      'Sans session : pas d\'itinéraires '
+                      'sauvegardés, fond de carte par défaut, POI indisponibles.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: _openAccount,
+                      child: const Text('Se connecter'),
+                    ),
+                  ),
+                ),
+              _presetCard(),
+              const SizedBox(height: 12),
+              // Le profil d'abord, la navigation ensuite : c'est l'ordre du geste
+              // sur la route. Deux grandes tuiles à la place des boutons
+              // flottants, qui n'avaient de sens que sur une page unique.
+              Row(
+                children: [
+                  Expanded(
+                    child: _startTile(
+                      icon: Icons.navigation,
+                      label: 'Naviguer',
+                      onTap: _chooseNavigation,
+                      filled: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _startTile(
+                      icon: Icons.timer_outlined,
+                      label: 'Entraînement',
+                      onTap: _startWorkout,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _freeAndStopRow(),
+              const SizedBox(height: 12),
+              // L'état des capteurs : la seule question à laquelle il faut
+              // répondre avant de rouler.
+              SensorStatusStrip(
+                devices: _devices,
+                hub: _hub,
+                onTap: _openSensors,
+              ),
+              const SizedBox(height: 12),
+              RadarCard(hub: _hub),
+            ]),
+            _tab([
+              // Combien de sorties sont déjà sur le site, et de quoi envoyer le
+              // reste. Absente tant qu'il n'y a aucune sortie.
+              RidesSyncCard(
+                store: widget.rides,
+                recorder: _recorder,
+                onOpen: _openRides,
+                refreshToken: _ridesRevision,
+              ),
+              RecordingCard(
+                recorder: _recorder,
+                store: widget.rides,
+                riderProfile: widget.riderProfile,
+                sensors: widget.settings.preset.sensors,
+                lapSeries: widget.settings.preset.lapSeries,
+              ),
+            ]),
+            _tab([
+              // Sans seuils, le bandeau de sortie n'affiche qu'un tiret à la
+              // place des zones. Pas affiché en session anonyme : la carte de
+              // l'onglet Départ dit déjà que rien n'est connecté.
+              if (widget.session.signedIn != false) _thresholdsCard(),
+              // Une mise à jour n'empêche jamais de rouler : elle ne s'affiche
+              // que s'il y en a une, et s'installe dans le navigateur.
+              UpdateCard(checker: widget.updates),
+              _dataSaverCard(),
+              _mapStyleCard(),
+              _simulationCard(),
+            ]),
           ],
         ),
-        actions: [
-          IconButton(
-            onPressed: _openAccount,
-            // La couleur porte l'information : l'icône ne change pas, seul son
-            // état le fait — vert connecté, orange anonyme, gris inconnu.
-            icon: Icon(
-              Icons.account_circle,
-              color: switch (widget.session.signedIn) {
-                true => Colors.teal,
-                false => Colors.orange,
-                null => null,
-              },
+      ),
+    );
+  }
+
+  /// Une page d'onglet : liste à marges système, gardée en vie hors écran.
+  Widget _tab(List<Widget> children) => _KeepAlive(
+    child: ListView(
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        12 + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: children,
+    ),
+  );
+
+  /// Le profil de sortie actuel, en grand : c'est le premier choix qu'on fait
+  /// (son vélo avant son itinéraire). Un tap ouvre la même feuille que le
+  /// sélecteur de navigation ([choosePreset]) ; sans autre profil à choisir,
+  /// la carte informe seulement.
+  Widget _presetCard() => ListenableBuilder(
+        listenable: widget.settings,
+        builder: (context, _) {
+          final preset = widget.settings.preset;
+          final scheme = Theme.of(context).colorScheme;
+          final text = Theme.of(context).textTheme;
+          final hasChoice = widget.settings.hasChoice;
+
+          return Card(
+            color: scheme.primaryContainer,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: hasChoice
+                  ? () {
+                      _syncProfiles();
+                      choosePreset(context, widget.settings);
+                    }
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: scheme.primary,
+                      foregroundColor: scheme.onPrimary,
+                      child: IconTheme.merge(
+                        data: const IconThemeData(size: 26),
+                        child: presetLeading(preset),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'PROFIL DE SORTIE',
+                            style: text.labelSmall?.copyWith(
+                              color: scheme.onPrimaryContainer,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            preset.name,
+                            style: text.headlineSmall?.copyWith(
+                              color: scheme.onPrimaryContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          DefaultTextStyle.merge(
+                            style: TextStyle(color: scheme.onPrimaryContainer),
+                            child: presetSubtitle(context, preset),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (hasChoice)
+                      Icon(Icons.unfold_more, color: scheme.onPrimaryContainer),
+                  ],
+                ),
+              ),
             ),
-            tooltip: 'Compte',
+          );
+        },
+      );
+
+  /// Partir sans tracé, en un tap : la carte nue et la position, sans passer
+  /// par le sélecteur d'itinéraires. À côté, **seulement quand une sortie est
+  /// en cours**, de quoi l'arrêter d'ici — avec confirmation, un tap manqué au
+  /// guidon ne doit pas couper un enregistrement.
+  Widget _freeAndStopRow() => ListenableBuilder(
+        listenable: _recorder,
+        builder: (context, _) => Row(
+          children: [
+            Expanded(
+              child: _startTile(
+                icon: Icons.explore,
+                label: 'Navigation libre',
+                color: Colors.orange.shade700,
+                onColor: Colors.white,
+                onTap: () {
+                  _syncProfiles();
+                  _navigate(const NavigationTarget.free());
+                },
+              ),
+            ),
+            if (_recorder.isActive) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: _startTile(
+                  icon: Icons.stop_circle_outlined,
+                  label: 'Arrêter la sortie',
+                  color: Theme.of(context).colorScheme.error,
+                  onColor: Theme.of(context).colorScheme.onError,
+                  onTap: _confirmStopRide,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+  Future<void> _confirmStopRide() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Arrêter la sortie ?'),
+        content: Text(
+          'L\'enregistrement en cours (${formatDuration(_recorder.recorded)}, '
+          '${formatDistance(_recorder.distanceM)}) sera terminé et '
+          'sauvegardé dans « Mes sorties ».',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Continuer'),
           ),
-          IconButton(
-            onPressed: _openCompanionSettings,
-            icon: const Icon(Icons.settings),
-            tooltip: 'Réglages',
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Arrêter'),
           ),
-          // Bancs d'essai et journal : utiles en développement, pas au
-          // quotidien — regroupés pour ne pas noyer les boutons qu'on touche
-          // à chaque sortie (Compte).
-          PopupMenuButton<VoidCallback>(
-            icon: const Icon(Icons.bug_report_outlined),
-            tooltip: 'Debug',
-            onSelected: (action) => action(),
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: _openRadarSimulator,
-                child: const ListTile(
-                  leading: Icon(Icons.radar),
-                  title: Text('Simuler le radar'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _openClimbDebug,
-                child: const ListTile(
-                  leading: Icon(Icons.landscape),
-                  title: Text('Simuler un col'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _openGattSniff,
-                child: const ListTile(
-                  leading: Icon(Icons.bug_report),
-                  title: Text('Sniff GATT (D-Fly)'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _openAdvSniff,
-                child: const ListTile(
-                  leading: Icon(Icons.wifi_tethering),
-                  title: Text('Sniff annonces BLE'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _openRemoteKeys,
-                child: const ListTile(
-                  leading: Icon(Icons.settings_remote),
-                  title: Text('Télécommande'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _openDebugLog,
-                child: const ListTile(
-                  leading: Icon(Icons.terminal),
-                  title: Text('Journal'),
+        ],
+      ),
+    );
+    if (ok == true) await _recorder.stop();
+  }
+
+  /// Grande tuile de départ : icône au-dessus du libellé, pleine ou tonale.
+  Widget _startTile({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool filled = false,
+    Color? color,
+    Color? onColor,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = color ?? (filled ? scheme.primary : scheme.secondaryContainer);
+    final fg =
+        onColor ?? (filled ? scheme.onPrimary : scheme.onSecondaryContainer);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Column(
+            children: [
+              Icon(icon, size: 36, color: fg),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
-        ],
-      ),
-      // Le profil d'abord, la navigation ensuite : c'est l'ordre du geste sur
-      // la route (on choisit son vélo avant son itinéraire), et Naviguer part
-      // avec le profil déjà choisi plutôt que de le redemander en route.
-      // Aucun des deux boutons ne joue son animation Hero — sans `heroTag`
-      // explicite, deux FAB visibles à la fois partagent le même tag par
-      // défaut et Flutter refuse de construire la page.
-      floatingActionButton: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton.extended(
-            heroTag: 'navigate',
-            onPressed: _chooseNavigation,
-            icon: const Icon(Icons.navigation),
-            label: const Text('Naviguer'),
-          ),
-          const SizedBox(width: 12),
-          FloatingActionButton.extended(
-            heroTag: 'workout',
-            onPressed: _startWorkout,
-            icon: const Icon(Icons.timer_outlined),
-            label: const Text('Entraînement'),
-          ),
-        ],
-      ),
-      body: ListView(
-        // Une `ListView` sans marge explicite prendrait celle du système toute
-        // seule ; en lui en donnant une, on hérite du devoir de la compléter —
-        // sinon la dernière carte de la liste finit sous la barre de
-        // navigation. Le bouton flottant s'ajoute par-dessus, d'où le supplément
-        // qui permet de faire défiler ce qu'il recouvre.
-        padding: EdgeInsets.fromLTRB(
-          12,
-          12,
-          12,
-          12 + 72 + MediaQuery.paddingOf(context).bottom,
         ),
-        children: [
-          // En tête de tout : quand on revient d'une sortie, c'est la seule
-          // chose qu'on est venu chercher une fois le coup d'œil donné.
-          _resumeCard(),
-          // Bluetooth éteint, capteurs muets : autant le dire, sinon la page
-          // ressemble à une panne de l'appli.
-          if (_adapterState == BluetoothAdapterState.off)
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(
-                leading: const Icon(Icons.bluetooth_disabled),
-                title: const Text('Bluetooth éteint'),
-                subtitle: const Text(
-                    'Les capteurs se rattacheront seuls une fois activé.'),
-                trailing: TextButton(
-                  onPressed: () => FlutterBluePlus.turnOn(),
-                  child: const Text('Activer'),
-                ),
-              ),
-            ),
-          // Une navigation anonyme n'a l'air de rien : la carte s'affiche, mais
-          // sans les itinéraires du compte, avec le fond de carte par défaut et
-          // des POI muets. Autant le dire au départ plutôt que de le découvrir
-          // sur la route.
-          if (widget.session.signedIn == false)
-            Card(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              child: ListTile(
-                leading: const Icon(Icons.person_off),
-                title: const Text('Non connecté au site'),
-                subtitle: const Text('Sans session : pas d\'itinéraires '
-                    'sauvegardés, fond de carte par défaut, POI indisponibles.'),
-                trailing: TextButton(
-                  onPressed: _openAccount,
-                  child: const Text('Se connecter'),
-                ),
-              ),
-            ),
-          // Sans seuils, le bandeau de sortie n'affiche qu'un tiret à la place
-          // des zones, et rien sur la route ne dit d'où vient le trou. Le seul
-          // moment où l'on peut encore le combler, c'est ici — le geste se fait
-          // sur le site, pas au guidon.
-          //
-          // Pas affiché en session anonyme : le bandeau juste au-dessus dit
-          // déjà que rien n'est connecté, ce qui est la vraie cause. Deux cartes
-          // pour un seul problème se lisent comme deux problèmes.
-          if (widget.session.signedIn != false) _thresholdsCard(),
-          // Avec les autres cartes « ce qu'il faudrait régler avant de partir »,
-          // et pas en tête : une mise à jour n'empêche jamais de rouler. Elle
-          // ne s'affiche que s'il y en a une, et l'installation se fait dans le
-          // navigateur — donc pas en pleine préparation de sortie.
-          UpdateCard(checker: widget.updates),
-          _dataSaverCard(),
-          _mapStyleCard(),
-          const SizedBox(height: 12),
-          // L'état des capteurs passe avant tout le reste : c'est la question
-          // qu'on se pose au moment de partir, et la seule à laquelle il faut
-          // répondre avant de rouler — un capteur oublié sur le vélo d'à côté
-          // ne se rattrape pas en route.
-          SensorStatusStrip(
-            devices: _devices,
-            hub: _hub,
-            onTap: _openSensors,
-          ),
-          const SizedBox(height: 12),
-          // Au-dessus de l'enregistrement : combien de sorties sont déjà sur le site, et de quoi
-          // envoyer le reste. Absente tant qu'il n'y a aucune sortie.
-          RidesSyncCard(
-            store: widget.rides,
-            recorder: _recorder,
-            onOpen: _openRides,
-            refreshToken: _ridesRevision,
-          ),
-          // L'enregistrement passe avant les valeurs en direct : c'est le geste
-          // qu'on cherche avant de partir, les mesures ne sont qu'un contrôle.
-          RecordingCard(
-            recorder: _recorder,
-            store: widget.rides,
-            riderProfile: widget.riderProfile,
-            sensors: widget.settings.preset.sensors,
-            lapSeries: widget.settings.preset.lapSeries,
-          ),
-          const SizedBox(height: 12),
-          RadarCard(hub: _hub),
-        ],
       ),
     );
   }
@@ -1356,6 +1611,36 @@ class _HomePageState extends State<HomePage> with RouteAware {
   /// est affiché.
   var _mapStyleSaving = false;
 
+  /// Simulation du GPS pour l'itinéraire qu'on ouvre ensuite depuis « Naviguer »
+  /// (page de débug du site, réservée aux admins). **Jamais mémorisée** : on ne
+  /// veut pas partir en faux GPS par mégarde le jour où l'on roule pour de vrai.
+  var _simulate = false;
+  var _simulateFree = false;
+
+  Widget _simulationCard() => Card(
+        child: Column(
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.bug_report_outlined),
+              title: const Text('Simuler le GPS'),
+              subtitle: const Text(
+                  'Rejoue l\'itinéraire ouvert depuis Naviguer comme position'),
+              value: _simulate,
+              onChanged: (v) => setState(() => _simulate = v),
+            ),
+            if (_simulate)
+              SwitchListTile(
+                secondary: const Icon(Icons.explore_outlined),
+                title: const Text('En navigation libre'),
+                subtitle: const Text(
+                    'Sans itinéraire chargé, le faux GPS suit le tracé'),
+                value: _simulateFree,
+                onChanged: (v) => setState(() => _simulateFree = v),
+              ),
+          ],
+        ),
+      );
+
   Widget _mapStyleCard() => ListenableBuilder(
         listenable: widget.settings,
         builder: (context, _) => Card(
@@ -1403,4 +1688,27 @@ class _HomePageState extends State<HomePage> with RouteAware {
           ),
         ),
       );
+}
+
+/// Garde en vie la page d'un onglet : sans elle, `TabBarView` la démonte dès
+/// qu'on en sort, et l'enregistrement ou les capteurs repartiraient de zéro.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

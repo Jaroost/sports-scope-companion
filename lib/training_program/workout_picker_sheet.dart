@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../dashboard/companion_settings_store.dart';
-import '../dashboard/preset_picker.dart';
 import '../ui/formats.dart';
 import 'training_program.dart';
 import 'training_program_catalog_fetch.dart';
@@ -79,75 +78,40 @@ class _WorkoutPickerSheetState extends State<WorkoutPickerSheet> {
     Navigator.of(context).pop(program);
   }
 
-  /// Changer de profil sans quitter le sélecteur : la feuille de choix se pose par-dessus
-  /// celle-ci. Même geste que `NavigationPickerSheet._changePreset`.
-  Future<void> _changePreset() async {
-    await choosePreset(context, widget.settings!);
-    if (mounted) setState(() {});
-  }
-
-  /// Le profil qui va partir, en tête. Paraît **seulement s'il y a un choix** (plus d'un
-  /// profil) : à une seule entrée, la ligne ne serait que du bruit — même seuil que
-  /// `NavigationPickerSheet`. À l'écoute du magasin : un rafraîchissement des profils lancé
-  /// à l'ouverture (`_HomePageState._syncProfiles`) met la ligne à jour.
-  Widget _presetTile() {
-    final settings = widget.settings!;
-    return ListenableBuilder(
-      listenable: settings,
-      builder: (context, _) {
-        if (!settings.hasChoice) return const SizedBox.shrink();
-        final preset = settings.preset;
-        return Column(
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: presetLeading(preset),
-              title: Text(preset.name),
-              subtitle: Text(describePreset(preset)),
-              trailing: const Icon(Icons.unfold_more),
-              onTap: _changePreset,
-            ),
-            const Divider(),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final programs = widget.catalog.programs;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 8,
-        bottom: MediaQuery.paddingOf(context).bottom + 16,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.settings != null) _presetTile(),
-          _header(),
-          _notice(),
-          Flexible(
-            child: programs.isEmpty
-                ? _emptyMessage()
-                : ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-                    ),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: programs.length,
-                      itemBuilder: (context, i) => _programTile(programs[i]),
-                    ),
-                  ),
+    // Toute la page défile d'un bloc, la liste prenant la place qu'il y a (même
+    // disposition que `NavigationPickerSheet`).
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(),
+                _notice(),
+                if (programs.isEmpty) _emptyMessage(),
+              ],
+            ),
           ),
-        ],
-      ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
+          sliver: SliverList.builder(
+            itemCount: programs.length,
+            itemBuilder: (context, i) => _programTile(programs[i]),
+          ),
+        ),
+      ],
     );
   }
 

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../dashboard/companion_settings_store.dart';
-import '../dashboard/preset_picker.dart';
 import '../ui/formats.dart';
 import 'nav_session.dart';
 import 'offline_background_download.dart';
@@ -26,8 +25,18 @@ class NavigationPickerSheet extends StatefulWidget {
     super.key,
     required this.catalog,
     this.settings,
+    this.simulate = false,
+    this.simulateFree = false,
     this.fetch = const RouteCatalogFetch(),
   });
+
+  /// Rejouer l'itinéraire choisi comme faux GPS — voir [NavigationTarget.simulate].
+  /// Réglé dans l'onglet Réglages de l'accueil, non mémorisé : on ne veut pas
+  /// partir en simulation par mégarde le jour où l'on roule pour de vrai.
+  final bool simulate;
+
+  /// Avec [simulate] : le faux GPS suit le tracé même en navigation libre.
+  final bool simulateFree;
 
   final RouteCatalogStore catalog;
 
@@ -52,12 +61,6 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
   /// — le cache, lui, est là dès l'ouverture.
   RouteFetchStatus? _status;
   bool _refreshing = false;
-
-  /// Rejouer l'itinéraire choisi comme faux GPS (page de débug du site, admin) —
-  /// voir [NavigationTarget.simulate]. Non mémorisé : on ne veut pas partir en
-  /// simulation par mégarde le jour où l'on roule pour de vrai.
-  bool _simulate = false;
-  bool _simulateFree = false;
 
   /// Le tracé que la page de navigation a laissé derrière elle, lu dans son
   /// stockage au rafraîchissement. Rien en cache ici : voir [RouteCatalogFetch].
@@ -106,34 +109,9 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
     _pick(NavigationTarget(
       shareToken: route.shareToken,
       label: route.name,
-      simulate: _simulate,
-      simulateFree: _simulate && _simulateFree,
+      simulate: widget.simulate,
+      simulateFree: widget.simulate && widget.simulateFree,
     ));
-  }
-
-  /// Changer de profil sans quitter le sélecteur : la feuille de choix se pose
-  /// par-dessus celle-ci, et au retour on se reconstruit — un profil sans carte
-  /// choisi ici replie aussitôt la feuille sur le seul départ, un profil avec
-  /// carte la rouvre en grand.
-  Future<void> _changePreset() async {
-    await choosePreset(context, widget.settings!);
-    if (mounted) setState(() {});
-  }
-
-  /// Le profil qui va partir, en tête de la feuille. Un tap ouvre la feuille de
-  /// choix. Ne paraît **que s'il y a plus d'un profil** : à une seule entrée,
-  /// il n'y a rien à confirmer ni à changer, et la ligne ne serait que du bruit
-  /// sur l'écran d'avant-départ — même seuil que le bouton d'accueil.
-  Widget _presetTile() {
-    final preset = widget.settings!.preset;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: presetLeading(preset),
-      title: Text(preset.name),
-      subtitle: Text(describePreset(preset)),
-      trailing: const Icon(Icons.unfold_more),
-      onTap: _changePreset,
-    );
   }
 
   @override
@@ -141,7 +119,6 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
     final routes = widget.catalog.routes;
     final settings = widget.settings;
     final preset = settings?.preset;
-    final showPreset = settings != null && settings.hasChoice;
 
     // Un profil sans carte n'a aucun itinéraire à choisir : la feuille se réduit
     // au profil et au départ. Proposer « mes itinéraires » à qui roule sur
@@ -158,7 +135,6 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showPreset) ...[_presetTile(), const SizedBox(height: 8)],
             FilledButton.icon(
               onPressed: () => _pick(const NavigationTarget.free()),
               icon: const Icon(Icons.play_arrow),
@@ -169,65 +145,41 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
       );
     }
 
-    final landscape =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
-
-    return SingleChildScrollView(
-      child: Padding(
-        // Le clavier quand il est là, la barre de navigation d'Android sinon.
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 8,
-          bottom:
-              MediaQuery.viewInsetsOf(context).bottom +
-              MediaQuery.paddingOf(context).bottom +
-              16,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showPreset) ...[_presetTile(), const Divider()],
-            if (_session != null) _resumeTile(_session!),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.explore),
-              title: const Text('Navigation libre'),
-              subtitle: const Text('Carte et position, sans itinéraire'),
-              onTap: () => _pick(const NavigationTarget.free()),
+    // Toute la page défile d'un bloc : l'en-tête, l'avis puis la liste, qui prend
+    // la place qu'il y a. Dans l'ancienne feuille du bas, la liste était
+    // plafonnée à 40 % de la hauteur et n'en montrait que quelques lignes.
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_session != null) ...[
+                  _resumeTile(_session!),
+                  const Divider(),
+                ],
+                _header(),
+                _notice(),
+                if (routes.isEmpty) _emptyMessage(),
+              ],
             ),
-            const Divider(),
-            _simulationTiles(),
-            _header(),
-            _notice(),
-            if (routes.isEmpty)
-              _emptyMessage()
-            else if (landscape)
-              // En paysage il ne reste presque pas de hauteur : une liste plafonnée
-              // à 40 % de l'écran sortait de la feuille avec le reste, et la ligne
-              // en cours de téléchargement n'était plus visible. C'est donc toute
-              // la feuille qui défile, la liste y prenant sa hauteur naturelle.
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: routes.length,
-                itemBuilder: (context, i) => _routeTile(routes[i]),
-              )
-            else
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-                ),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: routes.length,
-                  itemBuilder: (context, i) => _routeTile(routes[i]),
-                ),
-              ),
-          ],
+          ),
         ),
-      ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
+          sliver: SliverList.builder(
+            itemCount: routes.length,
+            itemBuilder: (context, i) => _routeTile(routes[i]),
+          ),
+        ),
+      ],
     );
   }
 
@@ -249,36 +201,6 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
         overflow: TextOverflow.ellipsis,
       ),
       onTap: () => _pick(NavigationTarget.resume(label: session.label)),
-    );
-  }
-
-  /// Les deux interrupteurs de la simulation GPS, au-dessus de la liste : ils
-  /// agissent sur l'itinéraire qu'on touche ensuite. Le faux GPS rejoue ce
-  /// tracé et la page offre ses commandes (lecture, vitesse, écart, perte de
-  /// signal). La page est réservée aux admins du site.
-  Widget _simulationTiles() {
-    return Column(
-      children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          secondary: const Icon(Icons.bug_report_outlined),
-          title: const Text('Simuler le GPS'),
-          subtitle: const Text('Rejoue l\'itinéraire touché comme position'),
-          value: _simulate,
-          onChanged: (v) => setState(() => _simulate = v),
-        ),
-        if (_simulate)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            secondary: const Icon(Icons.explore_outlined),
-            title: const Text('En navigation libre'),
-            subtitle: const Text('Sans itinéraire chargé, le faux GPS suit le tracé'),
-            value: _simulateFree,
-            onChanged: (v) => setState(() => _simulateFree = v),
-          ),
-      ],
     );
   }
 
