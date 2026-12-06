@@ -98,6 +98,18 @@ class ChooseRouteVoiceCommand extends VoiceCommand {
   const ChooseRouteVoiceCommand();
 }
 
+/// « Change le fond de carte » : la liste des fonds du compte, à choisir à la
+/// voix — même effet que le sélecteur de fond du menu.
+class ChooseMapStyleVoiceCommand extends VoiceCommand {
+  const ChooseMapStyleVoiceCommand();
+}
+
+/// « Change de profil » : la liste des profils de sortie, à choisir à la voix.
+/// Le profil étant figé au départ de la coquille, le choisir la rouvre.
+class ChoosePresetVoiceCommand extends VoiceCommand {
+  const ChoosePresetVoiceCommand();
+}
+
 /// « Lance un minuteur de 5 minutes » : [duration] est la durée dite, `null`
 /// pour « lance le minuteur » sans durée (celle du composant, ou reprise d'un
 /// minuteur en pause).
@@ -375,6 +387,19 @@ VoiceCommand? parseVoiceQuestion(String text) {
   final choose = RegExp(r'\b(?:lance|lancer|lancez|demarre|demarrer|commence|commencer|choisis|'
           r'choisir|charge|charger|nouvel|nouveau|nouvelle|autre|change|changer|liste|mes)\b')
       .hasMatch(text);
+  // « fond de carte », « style de carte » : le mot « carte » seul vise la page.
+  if (!shown &&
+      choose &&
+      RegExp(r'\b(?:fond|fonds|style|styles|calque|tuiles?)\b').hasMatch(text)) {
+    return const ChooseMapStyleVoiceCommand();
+  }
+  // Pas « profil du col » ni d'altitude : ce sont des pages.
+  if (!shown &&
+      choose &&
+      RegExp(r'\bprofils?\b').hasMatch(text) &&
+      !RegExp(r'\b(?:col|cols|altitude|elevation|denivele)\b').hasMatch(text)) {
+    return const ChoosePresetVoiceCommand();
+  }
   if (choose &&
       RegExp(r'\b(?:entrainements?|seances?|programmes?|workouts?)\b').hasMatch(text)) {
     return const ChooseWorkoutVoiceCommand();

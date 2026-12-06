@@ -2185,6 +2185,11 @@ class _RideShellPageState extends State<RideShellPage>
           await _voiceCancelWorkout();
         case RerouteVoiceCommand():
           await _voiceRerouteRoute();
+        case ChooseMapStyleVoiceCommand():
+          await _voiceChooseMapStyle();
+        case ChoosePresetVoiceCommand():
+          final key = await _voiceChoosePreset();
+          if (key != null) act = () => unawaited(_switchPreset(key));
         case StartTimerVoiceCommand(:final duration):
           await _voiceStartTimer(duration);
         case StopTimerVoiceCommand():
@@ -2456,6 +2461,62 @@ class _RideShellPageState extends State<RideShellPage>
       NavigationTarget(shareToken: route.shareToken, label: route.name),
     );
     await _voiceSay('C\'est parti pour ${route.name}.');
+  }
+
+  /// « Change le fond de carte » : le catalogue du compte, lu et choisi à la
+  /// voix, puis appliqué comme depuis le sélecteur du menu ([_pickMapStyle]).
+  Future<void> _voiceChooseMapStyle() async {
+    final web = _web;
+    if (web == null) {
+      await _voiceSay('Pas de carte dans ce profil.');
+      return;
+    }
+    final styles = widget.companionSettings.mapStyles;
+    if (styles.isEmpty) {
+      await _voiceSay('Aucun fond de carte disponible.');
+      return;
+    }
+    final index = await _voicePickFromList('Quel fond de carte ?', [
+      for (final s in styles) s.label,
+    ]);
+    if (index == null || _voiceStopped) return;
+    final chosen = styles[index];
+    if (chosen.id != widget.companionSettings.mapStyle) {
+      unawaited(web.setMapStyle(chosen.id));
+      // La page persiste le choix sur le compte ; on suit pour le cache.
+      await widget.companionSettings.recordMapStyle(chosen.id);
+    }
+    await _voiceSay('Fond ${chosen.label}.');
+  }
+
+  /// « Change de profil » : la clé du profil choisi, ou `null` (abandon, ou
+  /// profil déjà en cours). Le changement lui-même se fait après la fermeture
+  /// du popup ([_switchPreset]).
+  Future<String?> _voiceChoosePreset() async {
+    final presets = widget.companionSettings.settings.presets;
+    if (presets.length < 2) {
+      await _voiceSay('Un seul profil de sortie.');
+      return null;
+    }
+    final index = await _voicePickFromList('Quel profil ?', [
+      for (final p in presets) p.name,
+    ]);
+    if (index == null || _voiceStopped) return null;
+    final chosen = presets[index];
+    if (chosen.key == _preset.key) {
+      await _voiceSay('Déjà sur ${chosen.name}.');
+      return null;
+    }
+    await _voiceSay('Profil ${chosen.name}.');
+    return chosen.key;
+  }
+
+  /// Le profil est lu une fois pour toutes à l'`initState` de la coquille :
+  /// on retient le nouveau, puis on sort — `openNavigation` rouvre aussitôt la
+  /// sortie dessus (voir `main.dart`). L'enregistrement n'est pas touché.
+  Future<void> _switchPreset(String key) async {
+    await widget.companionSettings.select(key);
+    if (mounted) _leaveRide();
   }
 
   /// Lignes par page : cinq noms se lisent en une dizaine de secondes, et

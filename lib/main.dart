@@ -579,6 +579,28 @@ Future<void> openNavigation(
   // ne coûte qu'un tap, repartir non plus.
   if (left != null) resume.value = left;
 
+  // Le profil a changé pendant la sortie (commande vocale « change de
+  // profil ») : la coquille le fige au départ, on la rouvre dessus au même
+  // endroit. Sans carte, `left` est nul : la reprise part alors d'une cible vide.
+  if (context.mounted && settings.preset.key != preset.key) {
+    return openNavigation(
+      context,
+      target: left ?? const NavigationTarget(),
+      hub: hub,
+      devices: devices,
+      recorder: recorder,
+      compass: compass,
+      session: session,
+      riderProfile: riderProfile,
+      trainingBudget: trainingBudget,
+      routes: routes,
+      trainingPrograms: trainingPrograms,
+      settings: settings,
+      dataSaver: dataSaver,
+      resume: resume,
+    );
+  }
+
   // La session que le jeton de ce lien a pu ouvrir n'existait pas encore
   // avant la sortie (voir la doc de [onHandoffRideEnded]) : c'est seulement
   // maintenant qu'elle a une chance d'avoir servi.
