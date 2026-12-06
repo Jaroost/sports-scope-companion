@@ -32,9 +32,19 @@ class RidesPage extends StatefulWidget {
     required this.store,
     required this.recorder,
     required this.riderProfile,
+    this.embedded = false,
+    this.onChanged,
   });
 
   final RideStore store;
+
+  /// Posée dans un onglet plutôt que poussée comme une route : barre
+  /// compacte, sans flèche de retour ni marge d'état.
+  final bool embedded;
+
+  /// Appelé quand le contenu du disque a pu changer (envoi, suppression) —
+  /// l'appelant y relit sa pastille.
+  final VoidCallback? onChanged;
 
   /// L'enregistreur, seulement pour reconnaître la sortie en cours : elle
   /// s'affiche, mais ne s'exporte ni ne se supprime tant qu'elle écrit.
@@ -62,12 +72,32 @@ class _RidesPageState extends State<RidesPage> {
   @override
   void initState() {
     super.initState();
+    _wasActive = widget.recorder.isActive;
+    widget.recorder.addListener(_onRecorder);
     _reload();
+  }
+
+  bool _wasActive = false;
+
+  /// Une sortie qui démarre ou se termine change la liste : on la relit (utile
+  /// dans l'onglet, où la page ne se reconstruit pas d'elle-même).
+  void _onRecorder() {
+    final active = widget.recorder.isActive;
+    if (active == _wasActive) return;
+    _wasActive = active;
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    widget.recorder.removeListener(_onRecorder);
+    super.dispose();
   }
 
   Future<void> _reload() async {
     final sessions = await widget.store.list();
     if (!mounted) return;
+    widget.onChanged?.call();
     setState(() {
       _sessions = sessions;
       // Une sortie supprimée ailleurs (ou celle qui vient de l'être) ne doit
@@ -350,6 +380,8 @@ class _RidesPageState extends State<RidesPage> {
     return Scaffold(
       appBar: _selecting
           ? AppBar(
+              primary: !widget.embedded,
+              toolbarHeight: widget.embedded ? 48 : null,
               leading: IconButton(
                 onPressed: _clearSelection,
                 icon: const Icon(Icons.close),
@@ -366,6 +398,9 @@ class _RidesPageState extends State<RidesPage> {
               ],
             )
           : AppBar(
+              primary: !widget.embedded,
+              toolbarHeight: widget.embedded ? 48 : null,
+              automaticallyImplyLeading: !widget.embedded,
               title: const Text('Mes sorties'),
               actions: [
                 // Envoie tout ce qui n'est pas encore sur le site. Un cercle de progression

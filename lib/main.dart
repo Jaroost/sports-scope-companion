@@ -45,18 +45,19 @@ import 'ride/radar_debug_page.dart';
 import 'ride/ride_shell_page.dart';
 import 'ride/blocks/block_card.dart' show BlockCard;
 import 'recording/gps_source.dart';
-import 'recording/recording_card.dart';
 import 'recording/simulated_gps.dart';
 import 'recording/ride_recorder.dart';
 import 'recording/ride_store.dart';
-import 'recording/rides_sync_card.dart';
 import 'recording/rides_page.dart';
 import 'recording/ride_sync.dart';
 import 'training_program/training_program.dart';
 import 'training_program/training_program_catalog_store.dart';
 import 'training_program/training_program_fetch.dart';
 import 'training_program/workout_picker_sheet.dart';
-import 'ui/radar_card.dart';
+import 'ride/radar_alert_sound.dart';
+import 'ride/radar_severity.dart';
+import 'ride/widgets/radar_frame.dart';
+import 'ride/widgets/radar_side_gauge.dart';
 import 'update/update_card.dart';
 import 'update/update_checker.dart';
 
@@ -787,7 +788,7 @@ class _HomePageState extends State<HomePage>
 
   /// Incrémenté au retour de « Mes sorties » : on a pu y envoyer ou supprimer des sorties, la carte
   /// de synchro de l'accueil relit alors le disque.
-  var _ridesRevision = 0;
+  final _ridesRevision = 0;
 
   /// Le nombre de sorties (avec des points, hors celle qui roule) : la pastille
   /// de l'onglet « Sorties ». Relu au lancement, quand l'enregistrement démarre
@@ -808,21 +809,6 @@ class _HomePageState extends State<HomePage>
     if (active == _recorderWasActive) return;
     _recorderWasActive = active;
     unawaited(_reloadRidesCount());
-  }
-
-  void _openRides() {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(
-      builder: (_) => RidesPage(
-        store: widget.rides,
-        recorder: _recorder,
-        riderProfile: widget.riderProfile,
-      ),
-    ))
-        .then((_) {
-      if (mounted) setState(() => _ridesRevision++);
-      unawaited(_reloadRidesCount());
-    });
   }
 
   /// Le banc d'essai du radar. Sa place est ici et pas dans un écran caché : le
@@ -950,6 +936,44 @@ class _HomePageState extends State<HomePage>
     await widget.routes.record(result.routes);
   }
 
+  /// Le radar sur l'accueil : mêmes gouttières, même cadre et mêmes tonalités
+  /// que pendant la sortie, dès qu'un radar est connecté. Rien tant qu'il n'y
+  /// en a pas (`RadarSeverity.absent`), et pas de message « route dégagée ».
+  late final RadarViewNotifier _radar;
+  final _radarVoice = RadarAlertVoice();
+  final _radarSound = RadarAlertPlayer();
+
+  void _onRadar() {
+    // Lue dans tous les cas : c'est elle qui tient le front des escalades.
+    final cue = _radarVoice.read(_radar.value.severity);
+    if (cue != null && widget.settings.preset.radar.sounds) {
+      _radarSound.play(cue);
+    }
+  }
+
+  Widget _radarOverlay() => ValueListenableBuilder<RadarView>(
+        valueListenable: _radar,
+        builder: (context, radar, _) {
+          if (radar.severity == RadarSeverity.absent) {
+            return const SizedBox.shrink();
+          }
+          return IgnorePointer(
+            child: Stack(children: [
+              for (final side in RadarGaugeSide.values)
+                Positioned(
+                  left: side == RadarGaugeSide.left ? 0 : null,
+                  right: side == RadarGaugeSide.right ? 0 : null,
+                  top: 0,
+                  bottom: 0,
+                  width: RadarSideGauge.width,
+                  child: RadarSideGauge(view: radar, side: side),
+                ),
+              Positioned.fill(child: RadarFrame(severity: radar.severity)),
+            ]),
+          );
+        },
+      );
+
   @override
   void initState() {
     super.initState();
@@ -957,6 +981,12 @@ class _HomePageState extends State<HomePage>
     // La navigation, elle aussi, constate l'état de la session : revenir d'une
     // sortie doit rafraîchir le bandeau ici.
     WidgetsBinding.instance.addObserver(this);
+    _radar = RadarViewNotifier(
+      _hub.latestRadar,
+      closeM: widget.settings.preset.radar.closeM,
+      rangeM: widget.settings.preset.radar.rangeM,
+    )..addListener(_onRadar);
+    unawaited(_radarSound.warmUp());
     widget.session.addListener(_onSessionChanged);
     _recorderWasActive = _recorder.isActive;
     _recorder.addListener(_onRecorderChanged);
@@ -1013,6 +1043,9 @@ class _HomePageState extends State<HomePage>
     widget.session.removeListener(_onSessionChanged);
     _recorder.removeListener(_onRecorderChanged);
     _adapterSub?.cancel();
+    _radar.removeListener(_onRadar);
+    _radar.dispose();
+    unawaited(_radarSound.dispose());
     // Le hub n'est pas fermé ici : il survit à cet écran.
     super.dispose();
   }
@@ -1121,6 +1154,13 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    return Stack(children: [
+      Positioned.fill(child: _homeScaffold()),
+      Positioned.fill(child: _radarOverlay()),
+    ]);
+  }
+
+  Widget _homeScaffold() {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -1311,26 +1351,31 @@ class _HomePageState extends State<HomePage>
                 hub: _hub,
                 onTap: _openSensors,
               ),
-              const SizedBox(height: 12),
-              RadarCard(hub: _hub),
             ]),
-            _tab([
-              // Combien de sorties sont déjà sur le site, et de quoi envoyer le
-              // reste. Absente tant qu'il n'y a aucune sortie.
-              RidesSyncCard(
-                store: widget.rides,
-                recorder: _recorder,
-                onOpen: _openRides,
-                refreshToken: _ridesRevision,
+            // Onglet Sorties : les contrôles de l'enregistrement en cours (pause,
+            // terminer) au-dessus de la liste de « Mes sorties », sans carte.
+            _KeepAlive(
+              child: Column(
+                children: [
+                  ListenableBuilder(
+                    listenable: _recorder,
+                    builder: (context, _) => _recorder.isActive
+                        ? _rideControls()
+                        : const SizedBox.shrink(),
+                  ),
+                  Expanded(
+                    child: RidesPage(
+                      key: ValueKey(_ridesRevision),
+                      store: widget.rides,
+                      recorder: _recorder,
+                      riderProfile: widget.riderProfile,
+                      embedded: true,
+                      onChanged: _reloadRidesCount,
+                    ),
+                  ),
+                ],
               ),
-              RecordingCard(
-                recorder: _recorder,
-                store: widget.rides,
-                riderProfile: widget.riderProfile,
-                sensors: widget.settings.preset.sensors,
-                lapSeries: widget.settings.preset.lapSeries,
-              ),
-            ]),
+            ),
             _tab([
               // Sans seuils, le bandeau de sortie n'affiche qu'un tiret à la
               // place des zones. Pas affiché en session anonyme : la carte de
@@ -1470,6 +1515,33 @@ class _HomePageState extends State<HomePage>
           ],
         ),
       );
+
+  /// Pause / reprise et fin de la sortie en cours, en tête de l'onglet Sorties.
+  Widget _rideControls() {
+    final paused = _recorder.state == RecorderState.paused;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: paused ? _recorder.resume : _recorder.pause,
+              icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+              label: Text(paused ? 'Reprendre' : 'Pause'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: _confirmStopRide,
+              icon: const Icon(Icons.stop),
+              label: const Text('Terminer'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _confirmStopRide() async {
     final ok = await showDialog<bool>(

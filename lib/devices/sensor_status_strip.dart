@@ -5,6 +5,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../ble/sensor_connection.dart';
 import '../ble/sensor_hub.dart';
+import '../ble/sensor_profile.dart';
 import '../ride/battery_status.dart';
 import '../ui/sensor_icons.dart';
 import '../ui/zone_colors.dart';
@@ -77,6 +78,7 @@ class SensorStatusStrip extends StatelessWidget {
                               for (final device in known)
                                 _dotFor(device.remoteId,
                                     icon: iconForDevice(device.kinds),
+                                    kinds: device.kinds,
                                     name: device.name.isEmpty
                                         ? '(sans nom)'
                                         : device.name,
@@ -96,6 +98,72 @@ class SensorStatusStrip extends StatelessWidget {
     );
   }
 
+  /// Hauteur réservée sous l'icône pour la pastille de batterie.
+  static const _batterySlotHeight = 18.0;
+
+  /// L'icône du capteur, avec en coin la pastille de sa valeur courante.
+  ///
+  /// Le hub ne garde que la dernière valeur **par capacité**, pas par boîtier :
+  /// deux capteurs de même capacité montreraient la même valeur.
+  Widget _withValue(Widget dot, Set<SensorKind> kinds) {
+    final (Listenable, String? Function())? source = switch (kinds) {
+      _ when kinds.contains(SensorKind.heartRate) => (
+          hub.latestHeartRate,
+          () => hub.latestHeartRate.value?.toString(),
+        ),
+      _ when kinds.contains(SensorKind.power) => (
+          hub.latestPower,
+          () => hub.latestPower.value?.toString(),
+        ),
+      _ when kinds.contains(SensorKind.gears) => (
+          hub.latestGears,
+          () {
+            final g = hub.latestGears.value;
+            return g == null ? null : '${g.frontPosition}/${g.rearPosition}';
+          },
+        ),
+      _ when kinds.contains(SensorKind.trainer) => (
+          hub.latestTrainerSpeedMps,
+          () {
+            final v = hub.latestTrainerSpeedMps.value;
+            return v == null ? null : (v * 3.6).round().toString();
+          },
+        ),
+      _ when kinds.contains(SensorKind.speedCadence) => (
+          hub.latestCadence,
+          () => hub.latestCadence.value?.round().toString(),
+        ),
+      _ when kinds.contains(SensorKind.radar) => (
+          hub.latestRadar,
+          () {
+            final r = hub.latestRadar.value;
+            return r == null ? null : r.targets.length.toString();
+          },
+        ),
+      _ => null,
+    };
+    if (source == null) return dot;
+    final (listenable, read) = source;
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final text = read();
+        if (text == null) return dot;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            dot,
+            Positioned(
+              top: -6,
+              right: -14,
+              child: _ValuePill(text: text),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   /// La pastille d'un capteur, recolorée à chaque changement d'état, avec sous
   /// elle son niveau de batterie tant qu'il est connecté.
   ///
@@ -107,36 +175,52 @@ class SensorStatusStrip extends StatelessWidget {
   Widget _dotFor(
     String remoteId, {
     required IconData icon,
+    required Set<SensorKind> kinds,
     required String name,
     required bool autoConnect,
   }) {
     final connection = hub.connectionFor(DeviceIdentifier(remoteId));
     if (connection == null) {
-      return SensorLinkDot(
-          icon: icon, name: name, status: null, autoConnect: autoConnect);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SensorLinkDot(
+              icon: icon, name: name, status: null, autoConnect: autoConnect),
+          const SizedBox(height: 4 + _batterySlotHeight),
+        ],
+      );
     }
     return ValueListenableBuilder<SensorStatus>(
       valueListenable: connection.status,
       builder: (context, status, _) {
-        final dot = SensorLinkDot(
+        final base = SensorLinkDot(
             icon: icon, name: name, status: status, autoConnect: autoConnect);
-        // La batterie ne se montre que sous un capteur qui répond : la dernière
-        // lecture d'un capteur qui a décroché se lirait sinon comme du direct,
-        // exactement le contresens que l'orange de l'icône sert à éviter.
-        if (status != SensorStatus.connected) return dot;
-        return ValueListenableBuilder<int?>(
-          valueListenable: connection.batteryLevel,
-          builder: (context, percent, _) {
-            if (percent == null) return dot;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                dot,
-                const SizedBox(height: 4),
-                SensorBatteryBadge(percent: percent),
-              ],
-            );
-          },
+        // Ni valeur ni batterie sous un capteur qui ne répond pas : la dernière
+        // lecture d'un capteur décroché se lirait comme du direct, exactement
+        // le contresens que l'orange de l'icône sert à éviter.
+        final connected = status == SensorStatus.connected;
+        final dot = connected
+            ? _withValue(base, kinds)
+            : base;
+        // La place de la batterie est toujours réservée : la rangée ne saute
+        // pas quand le niveau arrive (la lecture se fait après la connexion).
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            dot,
+            const SizedBox(height: 4),
+            SizedBox(
+              height: _batterySlotHeight,
+              child: connected
+                  ? ValueListenableBuilder<int?>(
+                      valueListenable: connection.batteryLevel,
+                      builder: (context, percent, _) => percent == null
+                          ? const SizedBox.shrink()
+                          : SensorBatteryBadge(percent: percent),
+                    )
+                  : null,
+            ),
+          ],
         );
       },
     );
@@ -237,6 +321,33 @@ class SensorLinkStrike extends StatelessWidget {
         width: size * 1.15,
         height: math.max(1.5, size / 13),
         color: color,
+      ),
+    );
+  }
+}
+
+/// La valeur courante d'un capteur, en petite pastille sur le coin de son icône.
+class _ValuePill extends StatelessWidget {
+  const _ValuePill({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: scheme.onPrimaryContainer,
+        ),
       ),
     );
   }
