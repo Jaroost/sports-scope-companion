@@ -531,6 +531,19 @@ class NavigationWebController {
     }
   }
 
+  /// Active ou coupe la détection du col en navigation libre
+  /// (`ClimbSettings.freeDetect`). Rejoué à chaque `ready`, comme
+  /// [setFreeClimbProfile] ; `?.` : un site plus ancien garde la détection.
+  Future<void> setFreeClimbDetect(bool enabled) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.setFreeClimbDetect?.($enabled));',
+      );
+    } catch (e) {
+      debugPrint('[web] détection de col libre ignorée : $e');
+    }
+  }
+
   /// Active ou coupe le profil du col deviné en navigation libre
   /// (`ClimbSettings.freeProfile`). Rejoué à chaque `ready` : la page repart de
   /// zéro à chaque rechargement. `?.` comme `setDataSaver` : un site plus ancien

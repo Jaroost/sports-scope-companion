@@ -1794,6 +1794,7 @@ class ClimbSettings {
     this.sounds = true,
     this.expandedByDefault = false,
     this.freeProfile = true,
+    this.freeDetect = true,
   });
 
   final bool sounds;
@@ -1816,6 +1817,10 @@ class ClimbSettings {
   /// clé manque : un document d'avant ce réglage garde son comportement.
   final bool freeProfile;
 
+  /// Devine-t-on le col monté en navigation libre (`updateFreeClimbGuess`
+  /// côté site) ? Coupé, ni col signalé ni profil. Vrai quand la clé manque.
+  final bool freeDetect;
+
   static ClimbSettings parse(Object? raw) {
     if (raw is! Map) return const ClimbSettings();
     const fallback = ClimbSettings();
@@ -1828,6 +1833,9 @@ class ClimbSettings {
       freeProfile: raw['free_profile'] is bool
           ? raw['free_profile'] as bool
           : fallback.freeProfile,
+      freeDetect: raw['free_detect'] is bool
+          ? raw['free_detect'] as bool
+          : fallback.freeDetect,
     );
   }
 }

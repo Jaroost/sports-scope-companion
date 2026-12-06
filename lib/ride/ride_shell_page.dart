@@ -3208,6 +3208,7 @@ class _RideShellPageState extends State<RideShellPage>
         // y compris le premier — voir NavigationWebController.setDataSaver.
         unawaited(_web?.setDataSaver(widget.dataSaver.enabled) ?? Future.value());
         unawaited(_web?.setFreeClimbProfile(_preset.climb.freeProfile) ?? Future.value());
+        unawaited(_web?.setFreeClimbDetect(_preset.climb.freeDetect) ?? Future.value());
         unawaited(_web?.setMapControls(_preset.mapControls) ?? Future.value());
         // Le calcul du soleil (relief + forêts, tuiles à charger) n'est fait que
         // pour un profil qui porte le bloc.
