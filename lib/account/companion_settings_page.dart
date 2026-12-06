@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../dashboard/companion_settings_store.dart';
 import 'companion_settings_write.dart';
+import '../ui/map_style_thumb.dart';
 import 'map_style_choice.dart';
 
 /// Réglages globaux du compte (pas ceux d'un profil de sortie) : deviner un col
@@ -83,7 +84,17 @@ class _CompanionSettingsPageState extends State<CompanionSettingsPage> {
               onChanged: _saving ? null : _setColDetection,
             ),
             ListTile(
-              leading: const Icon(Icons.map_outlined),
+              // Le fond actuel en vignette, plutôt qu'une icône générique.
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 56,
+                  height: 56,
+                  child: widget.settings.mapStyle == null
+                      ? const Icon(Icons.map_outlined)
+                      : MapStyleThumb(styleId: widget.settings.mapStyle!),
+                ),
+              ),
               title: const Text('Fond de carte de navigation'),
               subtitle: Text(mapStyleLabel(widget.settings)),
               onTap: _saving

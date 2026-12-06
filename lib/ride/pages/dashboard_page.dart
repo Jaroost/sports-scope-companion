@@ -40,6 +40,7 @@ import '../blocks/recording_block.dart';
 import '../blocks/route_block.dart';
 import '../blocks/bell_block.dart';
 import '../blocks/leave_ride_block.dart';
+import '../blocks/map_style_block.dart';
 import '../blocks/torch_block.dart';
 import '../blocks/sleep_block.dart';
 import '../blocks/brake_level_block.dart';
@@ -88,6 +89,7 @@ class DashboardPage extends StatelessWidget {
     this.onDownloadOffline,
     this.onMapStyle,
     this.mapStyle,
+    this.mapStyleLabel = '',
     this.onCalibratePower,
     this.onNearbyPois,
     this.onVoiceDestination,
@@ -190,6 +192,9 @@ class DashboardPage extends StatelessWidget {
   /// `null` tant qu'aucun document n'a été reçu, comme un style vectoriel ou
   /// inconnu : le bloc retombe alors sur `defaultBasemapStyle`.
   final String? mapStyle;
+
+  /// Libellé de [mapStyle] (déjà traduit par le site), pour le bloc `map_style`.
+  final String mapStyleLabel;
 
   /// Calibrer le capteur de puissance. Fourni par la coquille seulement quand un
   /// capteur connecté sait le faire — le menu ne montre pas une commande qui
@@ -444,6 +449,15 @@ class DashboardPage extends StatelessWidget {
             mode: changeRoute.mode,
             color: changeRoute.color,
             textColor: changeRoute.textColor,
+          ),
+        final MapStyleBlock style => MapStyleControl(
+            onMapStyle: onMapStyle,
+            recorder: sources.recorder,
+            styleId: mapStyle,
+            label: mapStyleLabel,
+            mode: style.mode,
+            color: style.color,
+            textColor: style.textColor,
           ),
         final ClearRouteBlock clearRoute => ClearRouteControl(
             onClearRoute: onClearRoute,

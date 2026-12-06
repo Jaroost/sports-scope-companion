@@ -2730,6 +2730,15 @@ class _RideShellPageState extends State<RideShellPage>
   /// [SportsScopeApp], sans requête ici) plutôt que par le pont de navigation :
   /// c'est la même liste que la page de réglages, et il n'y a aucune raison
   /// qu'elle diffère selon d'où on la choisit.
+  /// Libellé du fond choisi, vide tant que le catalogue est inconnu.
+  String _mapStyleLabel() {
+    final id = widget.companionSettings.mapStyle;
+    for (final style in widget.companionSettings.mapStyles) {
+      if (style.id == id) return style.label;
+    }
+    return id ?? '';
+  }
+
   Future<void> _pickMapStyle() async {
     final web = _web;
     if (web == null) return;
@@ -2744,7 +2753,13 @@ class _RideShellPageState extends State<RideShellPage>
     }
 
     final current = widget.companionSettings.mapStyle;
-    final chosen = await pickMapStyle(context, styles: styles, current: current);
+    final fix = widget.recorder.lastFix;
+    final chosen = await pickMapStyle(
+      context,
+      styles: styles,
+      current: current,
+      at: fix == null ? null : (lat: fix.lat, lng: fix.lng),
+    );
     if (chosen == null || chosen == current) return;
 
     unawaited(web.setMapStyle(chosen));
@@ -3596,6 +3611,7 @@ class _RideShellPageState extends State<RideShellPage>
                   // l'enregistreur, avec ou sans profil de carte. Ce n'est
                   // que le fond SOUS ses tuiles qui suit ce réglage.
                   mapStyle: widget.companionSettings.mapStyle,
+                  mapStyleLabel: _mapStyleLabel(),
                   onCalibratePower:
                       powerCalibrationAvailable(widget.hub) ? _calibratePower : null,
                   // Sans rapport avec la carte, contrairement aux commandes
@@ -4096,6 +4112,7 @@ class _RideShellPageState extends State<RideShellPage>
       // Toujours transmis, avec ou sans carte — voir le commentaire jumeau
       // plus haut (page ouverte depuis le menu).
       mapStyle: widget.companionSettings.mapStyle,
+                  mapStyleLabel: _mapStyleLabel(),
       // La commande n'apparaît que si un capteur connecté sait effectivement se
       // calibrer : évalué à chaque rendu, donc juste dès que le capteur répond.
       onCalibratePower:

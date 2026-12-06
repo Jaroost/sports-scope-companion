@@ -86,6 +86,11 @@ sealed class DashboardBlock {
           color: color,
           textColor: textColor,
         ),
+      'map_style' => MapStyleBlock(
+          mode: _modeOf(raw['mode'], MapStyleMode.values),
+          color: color,
+          textColor: textColor,
+        ),
       'clear_route' => ClearRouteBlock(
           mode: _modeOf(raw['mode'], ClearRouteMode.values),
           color: color,
@@ -1369,6 +1374,43 @@ enum ChangeRouteMode with BlockMode {
   compact('compact');
 
   const ChangeRouteMode(this.key);
+
+  @override
+  final String key;
+}
+
+/// Choisir le fond de la carte de navigation, avec un aperçu du fond actuel.
+///
+/// Même geste que « Fond de carte » du menu ⋮ (`RideShellPage._pickMapStyle`),
+/// posé sur une page ; la boîte de choix montre une vignette par fond.
+class MapStyleBlock extends DashboardBlock {
+  const MapStyleBlock({
+    this.mode = MapStyleMode.full,
+    super.color,
+    super.textColor,
+  });
+
+  final MapStyleMode mode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapStyleBlock &&
+      other.mode == mode &&
+      other.color == color &&
+      other.textColor == textColor;
+
+  @override
+  int get hashCode => Object.hash(mode, color, textColor);
+}
+
+enum MapStyleMode with BlockMode {
+  /// L'aperçu du fond actuel et son nom.
+  full('full'),
+
+  /// L'aperçu seul, pour une cellule de grille.
+  compact('compact');
+
+  const MapStyleMode(this.key);
 
   @override
   final String key;

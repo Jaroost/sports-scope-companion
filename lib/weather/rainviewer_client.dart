@@ -194,6 +194,13 @@ const Map<String, String> _basemapTemplates = {
   'atbasemap': 'https://maps.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png',
   'atgrau': 'https://maps.wien.gv.at/basemap/bmapgrau/normal/google3857/{z}/{y}/{x}.png',
   'atortho': 'https://maps.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg',
+  // BKG (Allemagne), même ordre inversé {z}/{y}/{x} que `bkgRasterStyle` côté site.
+  'debasemap': 'https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/'
+      'de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png',
+  'degrau': 'https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/'
+      'de_basemapde_web_raster_grau/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png',
+  'detopplus': 'https://sgx.geodatenzentrum.de/wmts_topplus_open/tile/1.0.0/'
+      'web/default/WEBMERCATOR/{z}/{y}/{x}.png',
 };
 
 /// Le style de repli — voir le commentaire de [_basemapTemplates].
@@ -215,10 +222,18 @@ const Map<String, String> _basemapAttributions = {
   'atbasemap': '© basemap.at',
   'atgrau': '© basemap.at',
   'atortho': '© basemap.at',
+  'debasemap': '© GeoBasis-DE / BKG',
+  'degrau': '© GeoBasis-DE / BKG',
+  'detopplus': '© GeoBasis-DE / BKG',
 };
 
 String basemapAttribution(String? styleId) =>
     _basemapAttributions[styleId] ?? _basemapAttributions[defaultBasemapStyle]!;
+
+/// Vrai si [styleId] a un gabarit de tuiles raster ici — faux pour un style
+/// vectoriel (`liberty`) ou inconnu, qu'on ne sait pas dessiner (vignettes
+/// de `MapStyleThumb`).
+bool basemapHasRaster(String styleId) => _basemapTemplates.containsKey(styleId);
 
 String _templateFor(String? styleId) =>
     _basemapTemplates[styleId] ?? _basemapTemplates[defaultBasemapStyle]!;

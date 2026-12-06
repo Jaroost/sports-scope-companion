@@ -6,6 +6,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'account/account_page.dart';
+import 'account/home_map_card.dart';
 import 'account/map_style_choice.dart';
 import 'account/companion_settings_page.dart';
 import 'account/rider_profile_store.dart';
@@ -21,6 +22,7 @@ import 'dashboard/companion_settings_store.dart';
 import 'dashboard/preset_picker.dart';
 import 'ui/formats.dart';
 import 'ui/full_screen_dialog.dart';
+import 'ui/map_style_thumb.dart';
 import 'dashboard/ride_preset.dart';
 import 'devices/device_linker.dart';
 import 'devices/adv_sniff_page.dart';
@@ -1277,6 +1279,9 @@ class _HomePageState extends State<HomePage>
         body: TabBarView(
           children: [
             _tab([
+              // Où l'on est, sur le fond choisi pour la navigation ; un tap change de
+              // fond. Compacte : tout l'onglet doit tenir sans défiler.
+              _homeMapCard(),
               // En tête de tout : quand on revient d'une sortie, c'est la seule
               // chose qu'on est venu chercher une fois le coup d'œil donné.
               _resumeCard(),
@@ -1713,23 +1718,47 @@ class _HomePageState extends State<HomePage>
         ),
       );
 
+  /// Départ : la position actuelle sur le fond choisi (`HomeMapCard`).
+  Widget _homeMapCard() => HomeMapCard(
+        settings: widget.settings,
+        dataSaver: widget.dataSaver,
+        saving: _mapStyleSaving,
+        onBusy: (busy) {
+          if (mounted) setState(() => _mapStyleSaving = busy);
+        },
+      );
+
+  /// Réglages : le fond actuel en vignette, un tap ouvre le choix.
   Widget _mapStyleCard() => ListenableBuilder(
         listenable: widget.settings,
-        builder: (context, _) => Card(
-          child: ListTile(
-            leading: const Icon(Icons.map_outlined),
-            title: const Text('Fond de carte de navigation'),
-            subtitle: Text(mapStyleLabel(widget.settings)),
-            trailing: _mapStyleSaving
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.chevron_right),
-            onTap: _mapStyleSaving
-                ? null
-                : () => changeMapStyle(context, widget.settings, onBusy: (busy) {
-                      if (mounted) setState(() => _mapStyleSaving = busy);
-                    }),
-          ),
-        ),
+        builder: (context, _) {
+          final id = widget.settings.mapStyle;
+          return Card(
+            child: ListTile(
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 56,
+                  height: 56,
+                  child: id == null
+                      ? const Icon(Icons.map_outlined)
+                      : MapStyleThumb(styleId: id),
+                ),
+              ),
+              title: const Text('Fond de carte de navigation'),
+              subtitle: Text(mapStyleLabel(widget.settings)),
+              trailing: _mapStyleSaving
+                  ? const SizedBox(
+                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.chevron_right),
+              onTap: _mapStyleSaving
+                  ? null
+                  : () => changeMapStyle(context, widget.settings, onBusy: (busy) {
+                        if (mounted) setState(() => _mapStyleSaving = busy);
+                      }),
+            ),
+          );
+        },
       );
 
   /// Interrupteur « économie de données » — voir `DataSaverStore`. Réglable
