@@ -8,7 +8,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'account/account_page.dart';
 import 'account/home_map_card.dart';
 import 'account/map_style_choice.dart';
-import 'account/companion_settings_page.dart';
 import 'account/rider_profile_store.dart';
 import 'training/training_budget_store.dart';
 import 'account/site_session.dart';
@@ -831,12 +830,6 @@ class _HomePageState extends State<HomePage>
     ));
   }
 
-  void _openCompanionSettings() {
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => CompanionSettingsPage(settings: widget.settings),
-    ));
-  }
-
   /// Banc d'essai temporaire, le temps d'identifier la caractéristique D-Fly
   /// des boutons Di2 — voir `devices/gatt_sniff_page.dart`.
   void _openGattSniff() {
@@ -1166,97 +1159,10 @@ class _HomePageState extends State<HomePage>
     return DefaultTabController(
       length: 3,
       child: Scaffold(
+        // Plus de titre ni de logo : la barre ne garde que les onglets
+        // (hauteur de barre d'outils nulle, la zone système reste respectée).
         appBar: AppBar(
-          // L'icône de l'appli devant le nom — la même que sur le lanceur (copie de
-          // `ic_launcher.png`, xxxhdpi, dans `assets/images/`).
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: Image.asset(
-                  'assets/images/app_icon.png',
-                  width: 30,
-                  height: 30,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Text('Sports Scope'),
-            ],
-          ),
-          actions: [
-            IconButton(
-              onPressed: _openAccount,
-              // La couleur porte l'information : l'icône ne change pas, seul son
-              // état le fait — vert connecté, orange anonyme, gris inconnu.
-              icon: Icon(
-                Icons.account_circle,
-                color: switch (widget.session.signedIn) {
-                  true => Colors.teal,
-                  false => Colors.orange,
-                  null => null,
-                },
-              ),
-              tooltip: 'Compte',
-            ),
-            IconButton(
-              onPressed: _openCompanionSettings,
-              icon: const Icon(Icons.settings),
-              tooltip: 'Réglages',
-            ),
-            // Bancs d'essai et journal : utiles en développement, pas au
-            // quotidien — regroupés pour ne pas noyer les boutons qu'on touche
-            // à chaque sortie (Compte).
-            PopupMenuButton<VoidCallback>(
-              icon: const Icon(Icons.bug_report_outlined),
-              tooltip: 'Debug',
-              onSelected: (action) => action(),
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: _openRadarSimulator,
-                  child: const ListTile(
-                    leading: Icon(Icons.radar),
-                    title: Text('Simuler le radar'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _openClimbDebug,
-                  child: const ListTile(
-                    leading: Icon(Icons.landscape),
-                    title: Text('Simuler un col'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _openGattSniff,
-                  child: const ListTile(
-                    leading: Icon(Icons.bug_report),
-                    title: Text('Sniff GATT (D-Fly)'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _openAdvSniff,
-                  child: const ListTile(
-                    leading: Icon(Icons.wifi_tethering),
-                    title: Text('Sniff annonces BLE'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _openRemoteKeys,
-                  child: const ListTile(
-                    leading: Icon(Icons.settings_remote),
-                    title: Text('Télécommande'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _openDebugLog,
-                  child: const ListTile(
-                    leading: Icon(Icons.terminal),
-                    title: Text('Journal'),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          toolbarHeight: 0,
           bottom: TabBar(
             tabs: [
               const Tab(icon: Icon(Icons.directions_bike), text: 'Départ'),
@@ -1382,6 +1288,7 @@ class _HomePageState extends State<HomePage>
               ),
             ),
             _tab([
+              _accountCard(),
               // Sans seuils, le bandeau de sortie n'affiche qu'un tiret à la
               // place des zones. Pas affiché en session anonyme : la carte de
               // l'onglet Départ dit déjà que rien n'est connecté.
@@ -1392,6 +1299,7 @@ class _HomePageState extends State<HomePage>
               _dataSaverCard(),
               _mapStyleCard(),
               _simulationCard(),
+              _debugCard(),
             ]),
           ],
         ),
@@ -1713,6 +1621,51 @@ class _HomePageState extends State<HomePage>
                     'Sans itinéraire chargé, le faux GPS suit le tracé'),
                 value: _simulateFree,
                 onChanged: (v) => setState(() => _simulateFree = v),
+              ),
+          ],
+        ),
+      );
+
+  /// Le compte, en tête des réglages (il était dans l'en-tête). La couleur
+  /// porte l'information : vert connecté, orange anonyme, gris inconnu.
+  Widget _accountCard() => Card(
+        child: ListTile(
+          leading: Icon(
+            Icons.account_circle,
+            color: switch (widget.session.signedIn) {
+              true => Colors.teal,
+              false => Colors.orange,
+              null => null,
+            },
+          ),
+          title: const Text('Compte'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _openAccount,
+        ),
+      );
+
+  /// Bancs d'essai et journal : utiles en développement, pas au quotidien —
+  /// rangés en bas des réglages plutôt que dans l'en-tête.
+  Widget _debugCard() => Card(
+        child: ExpansionTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Debug'),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          children: [
+            for (final (icon, label, action) in <(IconData, String, VoidCallback)>[
+              (Icons.radar, 'Simuler le radar', _openRadarSimulator),
+              (Icons.landscape, 'Simuler un col', _openClimbDebug),
+              (Icons.bug_report, 'Sniff GATT (D-Fly)', _openGattSniff),
+              (Icons.wifi_tethering, 'Sniff annonces BLE', _openAdvSniff),
+              (Icons.settings_remote, 'Télécommande', _openRemoteKeys),
+              (Icons.terminal, 'Journal', _openDebugLog),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: action,
               ),
           ],
         ),
