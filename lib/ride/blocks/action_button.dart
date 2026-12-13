@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../ui/barred_icon.dart';
+import '../../ui/zone_colors.dart';
 import 'block_card.dart';
 
 /// Un bouton d'action générique du tableau de bord : un geste qui agit sur la
@@ -51,12 +52,8 @@ class DashboardActionButton extends StatelessWidget {
 
   /// Texte/icône par défaut : blanc sur fond sombre, noir sur fond clair, pour
   /// que l'icône reste lisible quelle que soit la couleur choisie.
-  static Color contrastOn(Color? background, {Color fallback = Colors.white70}) {
-    if (background == null) return fallback;
-    return ThemeData.estimateBrightnessForColor(background) == Brightness.light
-        ? Colors.black87
-        : Colors.white;
-  }
+  static Color contrastOn(Color? background, {Color fallback = Colors.white70}) =>
+      background == null ? fallback : foregroundOf(background);
 
   Widget _icon({Color? color}) =>
       barred ? BarredIcon(icon, color: color) : Icon(icon, color: color);

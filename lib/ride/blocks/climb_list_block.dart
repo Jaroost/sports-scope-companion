@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 
 import '../../dashboard/block_density.dart';
 import '../../dashboard/dashboard_block.dart';
@@ -118,7 +119,7 @@ class ClimbListCard extends StatelessWidget {
     final nextIndex = statuses.indexOf(ClimbStatus.upcoming);
 
     const metrics = BlockMetrics.natural;
-    final ink = textColor ?? Colors.white;
+    final ink = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
 
     return LayoutBuilder(
       builder: (context, constraints) {

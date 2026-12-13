@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 
 import '../../dashboard/dashboard_block.dart';
 import '../../dashboard/metric_id.dart';
@@ -255,7 +256,7 @@ class _LapListBodyState extends State<LapListBody> {
     Color? color,
     Color? textColor,
   }) {
-    final ink = textColor ?? Colors.white;
+    final ink = textColor ?? (color == null ? Colors.white : foregroundOf(color));
 
     return Material(
       color: color ?? const Color(0xFF1F2226),

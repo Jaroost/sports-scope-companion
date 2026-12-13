@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../../ble/sensor_hub.dart';
@@ -61,7 +62,7 @@ class BrakeLevelControl extends StatelessWidget {
           store.setManualLevel(id, level + delta);
         }
 
-        final fg = textColor ?? Colors.white;
+        final fg = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
         final compact = mode == BrakeLevelMode.compact;
 
         final row = Row(

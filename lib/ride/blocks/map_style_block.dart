@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 
 import '../../dashboard/dashboard_block.dart';
 import '../../recording/ride_recorder.dart';
@@ -45,7 +46,7 @@ class MapStyleControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = mode == MapStyleMode.compact;
     final enabled = onMapStyle != null;
-    final fg = textColor ?? Colors.white;
+    final fg = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
 
     return ListenableBuilder(
       listenable: recorder,

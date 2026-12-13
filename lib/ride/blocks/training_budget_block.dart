@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../account/rider_profile_store.dart';
@@ -140,7 +141,7 @@ class TrainingBudgetCard extends StatelessWidget {
         : _dayView(budget);
 
     const metrics = BlockMetrics.natural;
-    final ink = textColor ?? Colors.white;
+    final ink = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
 
     return SizedBox(
       width: width,

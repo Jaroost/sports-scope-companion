@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart'
         CupertinoTimerPicker,
         CupertinoTimerPickerMode;
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../../dashboard/dashboard_block.dart';
@@ -98,7 +99,7 @@ class _StopwatchCardState extends State<StopwatchCard> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final fg = widget.textColor ?? Colors.white;
+    final fg = widget.textColor ?? (widget.color == null ? Colors.white : foregroundOf(widget.color!));
     final time = Text(
       formatDuration(controller.elapsed),
       style: TextStyle(
@@ -229,7 +230,7 @@ class _TimerCardState extends State<TimerCard> {
     final background = flashOn
         ? TimerCard._flashColor
         : (c.isRunning ? StopwatchCard._runningColor : widget.color);
-    final fg = flashOn ? Colors.white : (widget.textColor ?? Colors.white);
+    final fg = flashOn ? Colors.white : (widget.textColor ?? (widget.color == null ? Colors.white : foregroundOf(widget.color!)));
 
     return _SwipeControls(
       onStartStop: c.toggle,

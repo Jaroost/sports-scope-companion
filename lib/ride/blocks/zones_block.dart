@@ -217,7 +217,7 @@ class ZoneBreakdown extends StatelessWidget {
     // la page).
     final withBar = mode != ZonesMode.legend;
     final withLegend = mode != ZonesMode.barOnly;
-    final ink = textColor ?? Colors.white;
+    final ink = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
 
     return BlockSurface(
       background: color,

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../ui/zone_colors.dart';
 
 import '../../ui/formats.dart';
 import '../nav_state.dart';
@@ -100,6 +101,7 @@ class SunAheadCard extends StatelessWidget {
           child: _Body(
             segments: segments,
             known: known,
+            color: color,
             textColor: textColor,
           ),
         );
@@ -109,10 +111,11 @@ class SunAheadCard extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.segments, required this.known, this.textColor});
+  const _Body({required this.segments, required this.known, this.color, this.textColor});
 
   final List<(SunExposure, double)> segments;
   final double known;
+  final Color? color;
   final Color? textColor;
 
   /// La phrase du bas : la première bascule d'exposition devant, sinon « tout
@@ -131,7 +134,7 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = textColor ?? Colors.white;
+    final ink = textColor ?? (color == null ? Colors.white : foregroundOf(color!));
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
