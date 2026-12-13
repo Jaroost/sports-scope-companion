@@ -19,6 +19,7 @@ import '../blocks/sleep_block.dart';
 import '../blocks/toggle_pause_block.dart';
 import '../blocks/toggle_workout_block.dart';
 import '../radar_severity.dart';
+import '../blocks/action_button.dart';
 import '../workout_target_color.dart';
 import 'band_metric_tile.dart';
 import 'swipe_zone.dart';
@@ -228,7 +229,7 @@ class _RideBottomBandState extends State<RideBottomBand> {
           listenable: widget.recorder,
           builder: (context, _) {
             final onTap = widget.recorder.isActive ? () => widget.recorder.markLap(series, label: label) : null;
-            final color = onTap == null ? Colors.white24 : Colors.white70;
+            final color = onTap == null ? Colors.white24 : DashboardActionButton.contrastOn(background);
             return Material(
               color: background ?? const Color(0xFF1F2226),
               borderRadius: BorderRadius.circular(6),

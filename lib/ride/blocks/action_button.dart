@@ -49,6 +49,15 @@ class DashboardActionButton extends StatelessWidget {
   /// case réelle.
   static const _fullWidth = 200.0;
 
+  /// Texte/icône par défaut : blanc sur fond sombre, noir sur fond clair, pour
+  /// que l'icône reste lisible quelle que soit la couleur choisie.
+  static Color contrastOn(Color? background, {Color fallback = Colors.white70}) {
+    if (background == null) return fallback;
+    return ThemeData.estimateBrightnessForColor(background) == Brightness.light
+        ? Colors.black87
+        : Colors.white;
+  }
+
   Widget _icon({Color? color}) =>
       barred ? BarredIcon(icon, color: color) : Icon(icon, color: color);
 
@@ -66,7 +75,7 @@ class DashboardActionButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: Center(
               child: _icon(
-                color: onPressed == null ? Colors.white24 : (textColor ?? Colors.white70),
+                color: onPressed == null ? Colors.white24 : (textColor ?? contrastOn(this.color)),
               ),
             ),
           ),
@@ -86,7 +95,7 @@ class DashboardActionButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
             backgroundColor: color,
-            foregroundColor: textColor,
+            foregroundColor: textColor ?? (color == null ? null : contrastOn(color)),
           ),
           onPressed: onPressed,
           onLongPress: onLongPress,

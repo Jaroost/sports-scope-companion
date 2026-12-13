@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../dashboard/dashboard_block.dart';
 import '../../recording/ride_recorder.dart';
+import 'action_button.dart';
 import 'block_card.dart';
 
 /// Marquer un tour de [series], sans quitter la sortie.
@@ -58,7 +59,7 @@ class MarkLapControl extends StatelessWidget {
                 child: Center(
                   child: Icon(
                     Icons.flag_outlined,
-                    color: textColor ?? Colors.white70,
+                    color: textColor ?? DashboardActionButton.contrastOn(color),
                   ),
                 ),
               ),
