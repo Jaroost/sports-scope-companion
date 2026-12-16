@@ -147,8 +147,10 @@ class TimerController extends ChangeNotifier {
   void _finish() {
     _watch.stop();
     _finished = true;
-    final sound = _sound;
-    if (sound != null) unawaited(_bell.start(sound));
+    // Sans son réglé, la cloche quand même : un minuteur fini sans bruit
+    // passe inaperçu dès que sa page n'est pas à l'écran (profil sans carte
+    // compris, où rien d'autre ne rappelle qu'il tournait).
+    unawaited(_bell.start(_sound ?? BellSound.bell));
     notifyListeners();
   }
 

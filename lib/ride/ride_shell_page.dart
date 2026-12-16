@@ -4111,6 +4111,15 @@ class _RideShellPageState extends State<RideShellPage>
               key: const ValueKey('minuteur-vocal'),
               child: VoiceTimerPill(controller: _stopwatches.voiceTimer),
             ),
+            // La fin d'un minuteur de page, visible quelle que soit la page.
+            for (final entry in _preset.timerBlocks.map((b) => b.id).toSet())
+              Positioned.fill(
+                key: ValueKey('minuteur-fin-$entry'),
+                child: VoiceTimerPill(
+                  controller: _stopwatches.timerOf(entry),
+                  onlyWhenFinished: true,
+                ),
+              ),
             // L'annonce du set de commandes sélectionné — voir _nextButtonSet.
             Positioned.fill(
               key: const ValueKey('toast-set-commandes'),

@@ -15,7 +15,15 @@ import '../stopwatch_registry.dart';
 /// tap acquitte un minuteur fini ; un appui long l'arrête à tout moment (un
 /// tap seul ne coupe pas un compte à rebours : en roulant, on frôle l'écran).
 class VoiceTimerPill extends StatefulWidget {
-  const VoiceTimerPill({super.key, required this.controller});
+  const VoiceTimerPill({
+    super.key,
+    required this.controller,
+    this.onlyWhenFinished = false,
+  });
+
+  /// Pour un minuteur de page : la pastille ne sert qu'à signaler sa fin,
+  /// le décompte étant déjà dans la page.
+  final bool onlyWhenFinished;
 
   final TimerController controller;
 
@@ -73,7 +81,9 @@ class _VoiceTimerPillState extends State<VoiceTimerPill> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    if (c.isUntouched) return const SizedBox.shrink();
+    if (c.isUntouched || (widget.onlyWhenFinished && !c.isFinished)) {
+      return const SizedBox.shrink();
+    }
     final flashOn =
         c.isFinished && DateTime.now().millisecondsSinceEpoch ~/ 500 % 2 == 0;
     final background = c.isFinished
