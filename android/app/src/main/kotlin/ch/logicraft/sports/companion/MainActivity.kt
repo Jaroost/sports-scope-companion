@@ -1,5 +1,6 @@
 package ch.logicraft.sports.companion
 
+import android.content.Intent
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -11,6 +12,25 @@ class MainActivity : FlutterActivity() {
 
     private var remoteKeys: RemoteKeys? = null
     private var bleRelay: BleRelay? = null
+    private var rideReminder: MethodChannel? = null
+
+    /** La notification de départ a été touchée : Dart est prévenu, puis consomme. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra(RideReminder.EXTRA_START)) {
+            rideReminder?.invokeMethod("startRequested", null)
+        }
+    }
+
+    /** Une seule fois : rouvrir l'appli depuis les récentes ne doit rien relancer. */
+    private fun takeStartRequest(): Boolean {
+        val current = intent ?: return false
+        val requested = current.getBooleanExtra(RideReminder.EXTRA_START, false) &&
+            current.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        current.removeExtra(RideReminder.EXTRA_START)
+        return requested
+    }
 
     /**
      * Laisse la sonde de la télécommande voir chaque touche avant son routage
@@ -50,6 +70,12 @@ class MainActivity : FlutterActivity() {
         // Le relais n'annonce rien tant que Dart n'a pas fait `start`.
         bleRelay?.shutdown()
         bleRelay = BleRelay(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+
+        rideReminder = RideReminder.channel(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+            ::takeStartRequest,
+        )
 
         MediaControl(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 

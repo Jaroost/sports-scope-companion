@@ -104,6 +104,16 @@
                     android:pathPattern="/routes/.*/navigate"/>
             </intent-filter>
         </activity>
+        <!-- « Démarrer l'enregistrement ? » à la connexion de l'appareil choisi,
+             appli fermée comprise (RideReminder.kt). Diffusion protégée : seul
+             le système peut l'émettre. -->
+        <receiver
+            android:name=".RideReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED"/>
+            </intent-filter>
+        </receiver>
         <!-- Touches lecture/pause de la télécommande, vues avant l'assistant
              (RemoteKeyService.kt). À activer une fois dans Réglages →
              Accessibilité ; inerte hors sortie. -->

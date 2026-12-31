@@ -42,6 +42,11 @@ assets/sounds/, android/…/mipmap-*/   GÉNÉRÉS (tool/radar_tones.dart, tool/
   carte *Reprendre la navigation* n'apparaît qu'au retour d'une sortie ; sa
   cible vit dans un `ValueNotifier` de `SportsScopeApp`, **jamais sur disque**
   (la page peut avoir fini sa navigation entre deux lancements).
+- **Rappel de départ** (`RideReminder.kt`, `phone/ride_reminder*.dart`, carte
+  dans Réglages) : `ACL_CONNECTED` de l'appareil choisi → notification, appli
+  fermée comprise, sans service permanent. Le tap ouvre une sortie libre qui
+  enregistre ; rien ne démarre seul (pas de localisation depuis l'arrière-plan).
+  Muette si on enregistre, et 10 min après la précédente.
 - `SensorStatusStrip` : une icône par capteur connu, **vert connecté / orange
   sinon** (deux couleurs, pas plus). Connexion auto coupée = **gris barré**
   (`SensorLinkStrike`) — c'est une décision, pas une panne. Pastille batterie

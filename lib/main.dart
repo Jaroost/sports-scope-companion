@@ -37,6 +37,8 @@ import 'navigation/navigation_target.dart';
 import 'navigation/route_catalog_fetch.dart';
 import 'navigation/route_catalog_store.dart';
 import 'network/data_saver.dart';
+import 'phone/ride_reminder.dart';
+import 'phone/ride_reminder_card.dart';
 import 'phone/debug_log_page.dart';
 import 'phone/phone_sensors.dart';
 import 'phone/remote_keys_debug_page.dart';
@@ -248,10 +250,55 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
     super.initState();
     _listenForLinks();
     _linker.start();
+    _recorder.addListener(_tellReminder);
+    // Après la première image : la navigation a besoin du navigateur.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(RideReminder.listen(_startFromReminder)),
+    );
     // Sans `await` : le premier écran ne doit rien attendre du réseau, et être
     // hors ligne avant de partir est le cas banal.
     unawaited(_updates.check());
     unawaited(_refreshSettings());
+  }
+
+  void _tellReminder() =>
+      unawaited(RideReminder.setRecording(_recorder.isActive));
+
+  /// La notification de départ touchée : une sortie libre, sur le profil en
+  /// cours. Une sortie déjà enregistrée n'a rien à relancer. Si un écran est
+  /// déjà empilé (peut-être une sortie ouverte sans enregistrer), on démarre
+  /// sans en ouvrir une seconde par-dessus.
+  Future<void> _startFromReminder() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted || _recorder.isActive) return;
+
+    if (_navigatorKey.currentState?.canPop() ?? false) {
+      final preset = widget.settings.preset;
+      await _startRecording(
+        context,
+        _recorder,
+        preset.sensors,
+        preset.lapSeries,
+      );
+      return;
+    }
+
+    await openNavigation(
+      context,
+      target: const NavigationTarget(),
+      hub: _hub,
+      devices: widget.devices,
+      recorder: _recorder,
+      compass: _compass,
+      session: widget.session,
+      riderProfile: widget.riderProfile,
+      trainingBudget: widget.trainingBudget,
+      routes: widget.routes,
+      trainingPrograms: widget.trainingPrograms,
+      settings: widget.settings,
+      dataSaver: widget.dataSaver,
+      resume: _resume,
+    );
   }
 
   /// Les profils de sortie, **une fois par lancement** en temps normal — comme
@@ -414,6 +461,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
   @override
   void dispose() {
     _linkSub?.cancel();
+    _recorder.removeListener(_tellReminder);
     _updates.dispose();
     _resume.dispose();
     _linker.dispose();
@@ -1397,6 +1445,7 @@ class _HomePageState extends State<HomePage>
               // Une mise à jour n'empêche jamais de rouler : elle ne s'affiche
               // que s'il y en a une, et s'installe dans le navigateur.
               UpdateCard(checker: widget.updates),
+              const RideReminderCard(),
               _dataSaverCard(),
               _mapStyleCard(),
               _simulationCard(),
