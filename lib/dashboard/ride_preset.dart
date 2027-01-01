@@ -29,6 +29,7 @@ class RidePreset {
     required this.name,
     this.description,
     this.activity,
+    this.sport,
     this.icon,
     required this.pages,
     required this.bands,
@@ -107,6 +108,9 @@ class RidePreset {
   /// tableau de bord lui-même, et une valeur inconnue de cette version ne fait
   /// que ne correspondre à aucun itinéraire — jamais une erreur.
   final String? activity;
+
+  /// Transmis au partage en direct, qui montre par exemple les pistes à ski.
+  final String? sport;
 
   /// L'icône réglée sur le site pour repérer ce profil dans le sélecteur de
   /// départ ([choosePreset], le bouton d'accueil) — résolue depuis une clé de
@@ -316,6 +320,7 @@ class RidePreset {
           raw['activity'] is String && (raw['activity'] as String).trim().isNotEmpty
               ? (raw['activity'] as String).trim()
               : null,
+      sport: _sport(raw),
       icon: companionIconFor(raw['icon'] is String ? raw['icon'] as String : null),
       // Un profil vidé de toutes ses pages retombe sur la page Effort intégrée :
       // on ne monte jamais une coquille sans contenu, et un écran noir en pleine
@@ -338,6 +343,18 @@ class RidePreset {
       buttonSets: _buttonSets(raw['button_sets']),
       reminders: _reminders(raw['reminders']),
     );
+  }
+
+  /// Le sport choisi dans l'éditeur, à défaut le seul type d'itinéraire du
+  /// profil ; `null` sinon (le site le traite comme du vélo).
+  static String? _sport(Map raw) {
+    final sport = raw['sport'];
+    if (sport is String && sport.isNotEmpty) return sport;
+    final activities = raw['activities'];
+    if (activities is List && activities.length == 1 && activities.first is String) {
+      return activities.first as String;
+    }
+    return null;
   }
 
   /// Les pages du document, **au plus une carte** — page carte ou case carte

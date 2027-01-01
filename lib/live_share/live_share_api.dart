@@ -90,9 +90,10 @@ class LiveShareApi {
     LiveShareSession session,
     List<List<num?>> rows, {
     bool reset = false,
+    String? sport,
   }) =>
       _send('POST', samplesUri(session), session.key,
-          {'points': rows, if (reset) 'reset': true});
+          {'points': rows, 'sport': sport, if (reset) 'reset': true});
 
   /// Capteurs coupés : le site efface ce qu'il a reçu.
   Future<LiveShareReply> clearSamples(LiveShareSession session) =>

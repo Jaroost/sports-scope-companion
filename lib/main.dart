@@ -227,6 +227,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
       if (!_recorder.isActive || session == null) return const [];
       return widget.rides.points(session.id);
     },
+    sport: () => widget.settings.preset.sport,
     samples: (lastId, offset) async {
       final id = _recorder.isActive ? _recorder.session?.id : lastId;
       if (id == null) return null;

@@ -105,6 +105,8 @@ typedef LiveSampleSource = Future<LiveSampleBatch?> Function(
 
 Future<List<TrackPoint>> _noHistory() async => const [];
 
+String? _noSport() => null;
+
 Future<LiveSampleBatch?> _noSamples(String? lastId, int offset) async => null;
 
 /// Le partage de position en direct.
@@ -124,6 +126,7 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
     this.history = _noHistory,
     this.samples = _noSamples,
     this.samplePeriod = const Duration(seconds: 30),
+    this.sport = _noSport,
   }) : super(const LiveShareState()) {
     unawaited(_restoreSensors());
   }
@@ -131,6 +134,9 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
   /// Les mesures à envoyer quand les capteurs sont partagés.
   final LiveSampleSource samples;
   final Duration samplePeriod;
+
+  /// Le sport du profil de sortie en cours.
+  final String? Function() sport;
 
   bool _sensors = false;
   String? _sampledId;
@@ -224,7 +230,7 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
         if (batch == null || batch.points.isEmpty) break;
         if (!_sensors || !identical(_session, session)) break;
         final reply = await api.pushSamples(session, sampleRows(batch.points),
-            reset: batch.id != _sampledId);
+            reset: batch.id != _sampledId, sport: sport());
         // « Disparu » : un site pas encore à jour répond 404 ici, c'est l'envoi
         // des positions qui fait foi.
         if (reply != LiveShareReply.ok) break;

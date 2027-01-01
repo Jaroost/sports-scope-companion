@@ -188,6 +188,7 @@ bloc `live_share` ; avec ou sans carte.
   lots toutes les 30 s (`sampleRows`, format partagé avec `LiveShare` côté
   site), lus à la suite par `RideStore.pointsAfter` ; l'offset n'avance qu'après
   un envoi réussi, `reset` au changement de sortie. Éteindre efface côté site.
+  Chaque lot porte le sport du profil (`RidePreset.sport`).
 
 ## Boutons
 

@@ -52,6 +52,7 @@ class _Api extends LiveShareApi {
     LiveShareSession session,
     List<List<num?>> rows, {
     bool reset = false,
+    String? sport,
   }) async {
     batches.add((rows: rows.length, reset: reset));
     return reply;
