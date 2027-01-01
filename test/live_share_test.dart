@@ -7,6 +7,7 @@ import 'package:sports_scope_companion/live_share/live_share_api.dart';
 import 'package:sports_scope_companion/live_share/live_share_platform.dart';
 import 'package:sports_scope_companion/recording/gps_fix.dart';
 import 'package:sports_scope_companion/recording/gps_source.dart';
+import 'package:sports_scope_companion/recording/track_point.dart';
 
 class _Gps implements GpsSource {
   final fixes = StreamController<GpsFix>.broadcast();
@@ -27,6 +28,17 @@ class _Api extends LiveShareApi {
   @override
   Future<LiveShareReply> push(LiveShareSession session, GpsFix? fix) async {
     sent.add(fix == null ? 'ping' : 'fix');
+    return reply;
+  }
+
+  final trails = <List<List<num>>>[];
+
+  @override
+  Future<LiveShareReply> pushTrail(
+    LiveShareSession session,
+    List<List<num>> points,
+  ) async {
+    trails.add(points);
     return reply;
   }
 
@@ -91,6 +103,45 @@ void main() {
     gps.fixes.add(fix());
     await pumpEventQueue();
     expect(api.sent, ['fix']);
+  });
+
+  TrackPoint point(double? lat, int second) => TrackPoint(
+        at: DateTime.fromMillisecondsSinceEpoch(second * 1000),
+        distanceM: 0,
+        lat: lat,
+        lng: lat == null ? null : 6.93,
+      );
+
+  test('le trajet déjà enregistré part à l\'ouverture', () async {
+    final sharing = LiveShareController(
+      gps: gps,
+      store: Future.value(store),
+      api: api,
+      guard: guard,
+      create: () async => _session,
+      history: () async => [point(46.99, 1), point(47.00, 2)],
+    );
+    addTearDown(sharing.dispose);
+    await sharing.start();
+    await pumpEventQueue();
+    expect(api.trails.single, [
+      [6.93, 46.99, 1],
+      [6.93, 47.00, 2],
+    ]);
+  });
+
+  test('le trajet envoyé est allégé : sans position ni points rapprochés', () {
+    final history = trailHistory([
+      point(null, 0),
+      point(46.99, 1),
+      point(46.99001, 2),
+      point(46.991, 3),
+    ]);
+    expect(history.map((p) => p.last), [1, 3]);
+    expect(
+      trailHistory([for (var i = 0; i < 10; i++) point(46 + i * 0.01, i)], max: 4),
+      hasLength(lessThanOrEqualTo(4)),
+    );
   });
 
   test('arrêter coupe le lien et efface la trace', () async {

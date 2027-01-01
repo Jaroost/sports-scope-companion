@@ -222,6 +222,11 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
   late final _liveShare = LiveShareController(
     gps: const SwitchableGpsSource(),
     store: LiveShareStore.open(),
+    history: () async {
+      final session = _recorder.session;
+      if (!_recorder.isActive || session == null) return const [];
+      return widget.rides.points(session.id);
+    },
   );
 
   final _navigatorKey = GlobalKey<NavigatorState>();

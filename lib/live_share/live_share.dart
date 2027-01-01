@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../recording/gps_fix.dart';
 import '../recording/gps_source.dart';
+import '../recording/track_point.dart';
 import 'live_share_api.dart';
 import 'live_share_platform.dart';
 
@@ -45,6 +46,29 @@ bool shouldSendPosition({required Duration? since, required double movedM}) {
   return movedM >= 15 || since >= const Duration(seconds: 60);
 }
 
+/// Le trajet déjà enregistré, tel que le site l'attend (`[lng, lat, epoch]`) :
+/// un point tous les 40 m comme sa propre traînée, [max] au plus.
+List<List<num>> trailHistory(List<TrackPoint> points, {int max = 3000}) {
+  final kept = <TrackPoint>[];
+  for (final point in points) {
+    if (!point.hasPosition) continue;
+    if (kept.isNotEmpty &&
+        Geolocator.distanceBetween(
+                kept.last.lat!, kept.last.lng!, point.lat!, point.lng!) <
+            40) {
+      continue;
+    }
+    kept.add(point);
+  }
+  final stride = (kept.length / max).ceil();
+  return [
+    for (var i = 0; i < kept.length; i += stride < 1 ? 1 : stride)
+      [kept[i].lng!, kept[i].lat!, kept[i].at.millisecondsSinceEpoch ~/ 1000],
+  ];
+}
+
+Future<List<TrackPoint>> _noHistory() async => const [];
+
 /// Le partage de position en direct.
 ///
 /// Il vit au niveau de l'application, pas d'une sortie : le lien reste valable
@@ -59,6 +83,7 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
     this.guard = const LiveShareGuard(),
     this.tick = const Duration(seconds: 15),
     this.clock = DateTime.now,
+    this.history = _noHistory,
   }) : super(const LiveShareState());
 
   final GpsSource gps;
@@ -68,6 +93,13 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
   final LiveShareGuard guard;
   final Duration tick;
   final DateTime Function() clock;
+
+  /// Les points de la sortie en cours d'enregistrement, vide sinon : le lien
+  /// montre ainsi le trajet depuis le départ, pas depuis son ouverture.
+  final Future<List<TrackPoint>> Function() history;
+
+  /// Le trajet déjà fait reste à transmettre (hors réseau : on réessaiera).
+  bool _historyDue = false;
 
   LiveShareSession? _session;
 
@@ -113,6 +145,8 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
           );
       _timer = Timer.periodic(tick, (_) => _heartbeat());
       value = LiveShareState(url: session.url);
+      _historyDue = true;
+      unawaited(_sendHistory());
     } on GpsUnavailable catch (e) {
       value = LiveShareState(error: LiveShareError.gps, message: e.message);
     } on LiveShareFailure catch (e) {
@@ -171,11 +205,29 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
   /// Sans fix (tunnel, intérieur), le lien expirerait côté site faute de
   /// nouvelles.
   void _heartbeat() {
+    unawaited(_sendHistory());
     final sentAt = _sentAt;
     if (sentAt != null && clock().difference(sentAt) < const Duration(seconds: 60)) {
       return;
     }
     unawaited(_push(null));
+  }
+
+  Future<void> _sendHistory() async {
+    final session = _session;
+    if (session == null || !_historyDue) return;
+    _historyDue = false;
+    try {
+      final points = trailHistory(await history());
+      if (points.isEmpty || !identical(_session, session)) return;
+      // « Disparu » n'arrête rien ici : un site pas encore à jour répond 404 à
+      // cette route. C'est l'envoi des positions qui fait foi.
+      if (await api.pushTrail(session, points) == LiveShareReply.failed) {
+        _historyDue = true;
+      }
+    } catch (e) {
+      debugPrint('[partage] trajet déjà fait illisible : $e');
+    }
   }
 
   Future<void> _push(GpsFix? fix) async {

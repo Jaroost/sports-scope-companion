@@ -71,6 +71,16 @@ class LiveShareApi {
               },
       );
 
+  Uri trailUri(LiveShareSession session) =>
+      Uri.parse('$baseUrl/api/live/${session.token}/trail');
+
+  /// Le trajet fait avant l'ouverture du partage, en `[lng, lat, epoch]`.
+  Future<LiveShareReply> pushTrail(
+    LiveShareSession session,
+    List<List<num>> points,
+  ) =>
+      _send('POST', trailUri(session), session.key, {'points': points});
+
   Future<LiveShareReply> stop(LiveShareSession session) =>
       _send('DELETE', stopUri(session), session.key, null);
 

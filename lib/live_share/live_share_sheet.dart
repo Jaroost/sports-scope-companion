@@ -52,7 +52,8 @@ Future<void> showLiveShareSheet(
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Toute personne ayant le lien voit où tu es, sans compte. '
+                  'Toute personne ayant le lien voit où tu es, le trajet '
+                  'parcouru et l\'itinéraire suivi, sans compte. '
                   'Le lien reste valable tant que tu n\'arrêtes pas le partage '
                   'et que l\'appli n\'est pas fermée.',
                 ),
