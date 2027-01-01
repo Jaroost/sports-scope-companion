@@ -50,6 +50,11 @@ const Map<String, FaIconData> companionIcons = {
   'fa-solid fa-map': FontAwesomeIcons.solidMap,
   'fa-solid fa-person-running': FontAwesomeIcons.personRunning,
   'fa-solid fa-person-hiking': FontAwesomeIcons.personHiking,
+  'fa-solid fa-person-skiing': FontAwesomeIcons.personSkiing,
+  // Ski de randonnée : pas d'icône dédiée dans le jeu libre.
+  'fa-solid fa-mountain-sun': FontAwesomeIcons.mountainSun,
+  'fa-solid fa-person-skiing-nordic': FontAwesomeIcons.personSkiingNordic,
+  'fa-solid fa-person-snowboarding': FontAwesomeIcons.personSnowboarding,
 };
 
 /// L'icône personnalisée d'un bloc, ou `null` si la clé est absente ou
