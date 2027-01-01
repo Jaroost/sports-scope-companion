@@ -81,6 +81,23 @@ class LiveShareApi {
   ) =>
       _send('POST', trailUri(session), session.key, {'points': points});
 
+  Uri samplesUri(LiveShareSession session) =>
+      Uri.parse('$baseUrl/api/live/${session.token}/samples');
+
+  /// Un lot de mesures (voir `sampleRows`). [reset] : efface d'abord les
+  /// précédentes, d'une autre sortie.
+  Future<LiveShareReply> pushSamples(
+    LiveShareSession session,
+    List<List<num?>> rows, {
+    bool reset = false,
+  }) =>
+      _send('POST', samplesUri(session), session.key,
+          {'points': rows, if (reset) 'reset': true});
+
+  /// Capteurs coupés : le site efface ce qu'il a reçu.
+  Future<LiveShareReply> clearSamples(LiveShareSession session) =>
+      _send('DELETE', samplesUri(session), session.key, null);
+
   Future<LiveShareReply> stop(LiveShareSession session) =>
       _send('DELETE', stopUri(session), session.key, null);
 
@@ -90,10 +107,10 @@ class LiveShareApi {
     String key,
     Map<String, dynamic>? body,
   ) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    HttpClientRequest? pending;
     try {
       return await () async {
-        final request = await client.openUrl(method, uri);
+        final request = pending = await _client.openUrl(method, uri);
         request.headers
           ..set(HttpHeaders.acceptHeader, 'application/json')
           ..set('X-Live-Key', key);
@@ -111,12 +128,17 @@ class LiveShareApi {
       }()
           .timeout(const Duration(seconds: 12));
     } catch (e) {
+      pending?.abort();
       debugPrint('[partage] envoi impossible : $e');
       return LiveShareReply.failed;
-    } finally {
-      client.close(force: true);
     }
   }
+
+  /// Un seul client, pour réutiliser la connexion d'un envoi à l'autre : la
+  /// négociation TLS pèse bien plus lourd qu'une position.
+  static final _client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 90);
 }
 
 /// Pourquoi un partage n'a pas pu s'ouvrir.

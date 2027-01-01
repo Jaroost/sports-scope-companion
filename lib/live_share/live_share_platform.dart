@@ -20,6 +20,24 @@ class LiveShareStore {
     return LiveShareStore(File(p.join(directory.path, 'live_share.json')));
   }
 
+  /// Le choix « partager aussi mes capteurs », gardé d'un partage à l'autre.
+  /// Sa présence suffit : éteint tant que le fichier n'existe pas.
+  File get _sensorsFile => File('${_file.path}.sensors');
+
+  Future<bool> readSensors() => _sensorsFile.exists();
+
+  Future<void> writeSensors(bool on) async {
+    try {
+      if (on) {
+        await _sensorsFile.create(recursive: true);
+      } else if (await _sensorsFile.exists()) {
+        await _sensorsFile.delete();
+      }
+    } catch (e) {
+      debugPrint('[partage] réglage non écrit : $e');
+    }
+  }
+
   Future<LiveShareSession?> read() async {
     try {
       if (!await _file.exists()) return null;

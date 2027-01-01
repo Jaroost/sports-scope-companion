@@ -38,7 +38,7 @@ Future<void> showLiveShareSheet(
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: ValueListenableBuilder<LiveShareState>(
             valueListenable: controller,
@@ -56,6 +56,17 @@ Future<void> showLiveShareSheet(
                   'parcouru et l\'itinéraire suivi, sans compte. '
                   'Le lien reste valable tant que tu n\'arrêtes pas le partage '
                   'et que l\'appli n\'est pas fermée.',
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: state.sensors,
+                  onChanged: controller.setSensors,
+                  title: const Text('Partager aussi mes capteurs'),
+                  subtitle: const Text(
+                    'Cardio, puissance, cadence, vitesse et altitude, avec '
+                    'graphiques et stats, pendant un enregistrement. Visibles '
+                    'par toute personne ayant le lien, effacés à l\'arrêt.',
+                  ),
                 ),
                 if (state.error != null) ...[
                   const SizedBox(height: 8),

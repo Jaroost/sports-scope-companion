@@ -159,6 +159,39 @@ class RideStore {
     return points;
   }
 
+  /// Les points écrits à partir de l'octet [offset], [max] au plus, et l'octet où
+  /// reprendre — sans relire toute la sortie à chaque fois (partage en direct).
+  ///
+  /// Une dernière ligne sans retour à la ligne est encore en cours d'écriture :
+  /// elle sera lue au passage suivant.
+  Future<({List<TrackPoint> points, int offset})> pointsAfter(
+    String id,
+    int offset, {
+    int max = 1800,
+  }) async {
+    final points = <TrackPoint>[];
+    final file = pointsFileFor(id);
+    if (!await file.exists()) return (points: points, offset: offset);
+
+    final bytes = <int>[
+      await for (final chunk in file.openRead(offset)) ...chunk,
+    ];
+    var start = 0;
+    while (points.length < max) {
+      final end = bytes.indexOf(0x0A, start);
+      if (end < 0) break;
+      try {
+        final line = utf8.decode(bytes.sublist(start, end));
+        final point = TrackPoint.fromJson(jsonDecode(line));
+        if (point != null) points.add(point);
+      } catch (_) {
+        // Ligne illisible : sautée, comme dans [points].
+      }
+      start = end + 1;
+    }
+    return (points: points, offset: offset + start);
+  }
+
   /// La forme d'une sortie, en `[lat, lng]` réduits à ~[_previewVertices] sommets — pour la
   /// petite pastille de la liste « Mes sorties ».
   ///

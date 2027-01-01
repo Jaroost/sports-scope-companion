@@ -11,7 +11,13 @@ import 'live_share_platform.dart';
 
 @immutable
 class LiveShareState {
-  const LiveShareState({this.url, this.busy = false, this.error, this.message});
+  const LiveShareState({
+    this.url,
+    this.busy = false,
+    this.error,
+    this.message,
+    this.sensors = false,
+  });
 
   /// Le lien public à donner — non nul seulement partage actif.
   final String? url;
@@ -23,6 +29,9 @@ class LiveShareState {
   final LiveShareError? error;
   final String? message;
 
+  /// Les mesures des capteurs sont aussi partagées (choix de l'utilisateur).
+  final bool sensors;
+
   bool get active => url != null;
 
   @override
@@ -31,10 +40,11 @@ class LiveShareState {
       other.url == url &&
       other.busy == busy &&
       other.error == error &&
-      other.message == message;
+      other.message == message &&
+      other.sensors == sensors;
 
   @override
-  int get hashCode => Object.hash(url, busy, error, message);
+  int get hashCode => Object.hash(url, busy, error, message, sensors);
 }
 
 /// Une position au plus toutes les 10 s, et seulement si l'on a bougé ; à
@@ -67,7 +77,35 @@ List<List<num>> trailHistory(List<TrackPoint> points, {int max = 3000}) {
   ];
 }
 
+/// Les points enregistrés tels que le site les attend :
+/// `[epoch, lat, lng, altitude, distance, vitesse, cardio, puissance, cadence]`.
+List<List<num?>> sampleRows(List<TrackPoint> points) => [
+      for (final p in points)
+        [
+          p.at.millisecondsSinceEpoch ~/ 1000,
+          p.lat,
+          p.lng,
+          p.baroAltitudeM ?? p.altitudeM,
+          p.distanceM.round(),
+          p.speedMps ?? p.wheelSpeedMps,
+          p.heartRate,
+          p.power,
+          p.cadence?.round(),
+        ],
+    ];
+
+/// Les points d'une sortie à partir d'un repère. [id] dit de quelle sortie, pour
+/// repartir de zéro quand elle change.
+typedef LiveSampleBatch = ({String id, List<TrackPoint> points, int offset});
+
+/// La suite de la sortie en cours, ou à défaut la fin de [lastId] ; `null` s'il
+/// n'y a ni l'une ni l'autre. [offset] ne vaut que pour [lastId].
+typedef LiveSampleSource = Future<LiveSampleBatch?> Function(
+    String? lastId, int offset);
+
 Future<List<TrackPoint>> _noHistory() async => const [];
+
+Future<LiveSampleBatch?> _noSamples(String? lastId, int offset) async => null;
 
 /// Le partage de position en direct.
 ///
@@ -84,7 +122,24 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
     this.tick = const Duration(seconds: 15),
     this.clock = DateTime.now,
     this.history = _noHistory,
-  }) : super(const LiveShareState());
+    this.samples = _noSamples,
+    this.samplePeriod = const Duration(seconds: 30),
+  }) : super(const LiveShareState()) {
+    unawaited(_restoreSensors());
+  }
+
+  /// Les mesures à envoyer quand les capteurs sont partagés.
+  final LiveSampleSource samples;
+  final Duration samplePeriod;
+
+  bool _sensors = false;
+  String? _sampledId;
+  int _sampleOffset = 0;
+  DateTime? _sampledAt;
+  bool _sampling = false;
+
+  /// Les mesures du site sont à effacer (capteurs coupés, pas encore confirmé).
+  bool _clearDue = false;
 
   final GpsSource gps;
   final Future<LiveShareStore> store;
@@ -114,6 +169,77 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
   bool _sending = false;
   bool _disposed = false;
 
+  Future<void> _restoreSensors() async {
+    final on = await (await store).readSensors();
+    if (_disposed || !on) return;
+    _sensors = true;
+    _publish();
+  }
+
+  void _publish() => value = LiveShareState(
+        url: value.url,
+        busy: value.busy,
+        error: value.error,
+        message: value.message,
+        sensors: _sensors,
+      );
+
+  /// Partager aussi cardio, puissance, cadence… Éteindre les efface du site.
+  Future<void> setSensors(bool on) async {
+    if (on == _sensors) return;
+    _sensors = on;
+    _clearDue = !on;
+    _resetSamples();
+    _publish();
+    await (await store).writeSensors(on);
+    await (on ? _sendSamples() : _clearSamples());
+  }
+
+  void _resetSamples() {
+    _sampledId = null;
+    _sampleOffset = 0;
+    _sampledAt = null;
+  }
+
+  Future<void> _clearSamples() async {
+    final session = _session;
+    // Un envoi encore en vol repeuplerait le site : il effacera à son retour.
+    if (session == null || !_clearDue || _sampling) return;
+    final reply = await api.clearSamples(session);
+    if (reply != LiveShareReply.failed) _clearDue = false;
+  }
+
+  /// Par lots, au plus toutes les [samplePeriod] ; un échec renvoie le même lot
+  /// au passage suivant.
+  Future<void> _sendSamples() async {
+    final session = _session;
+    if (session == null || !_sensors || _sampling) return;
+    final last = _sampledAt;
+    if (last != null && clock().difference(last) < samplePeriod) return;
+    _sampling = true;
+    _sampledAt = clock();
+    try {
+      while (_sensors && identical(_session, session)) {
+        final batch = await samples(_sampledId, _sampleOffset);
+        if (batch == null || batch.points.isEmpty) break;
+        if (!_sensors || !identical(_session, session)) break;
+        final reply = await api.pushSamples(session, sampleRows(batch.points),
+            reset: batch.id != _sampledId);
+        // « Disparu » : un site pas encore à jour répond 404 ici, c'est l'envoi
+        // des positions qui fait foi.
+        if (reply != LiveShareReply.ok) break;
+        if (!_sensors) break;
+        _sampledId = batch.id;
+        _sampleOffset = batch.offset;
+      }
+    } catch (e) {
+      debugPrint('[partage] mesures illisibles : $e');
+    } finally {
+      _sampling = false;
+    }
+    if (!_sensors) await _clearSamples();
+  }
+
   /// Au lancement : un partage resté sur disque est celui d'une appli fermée,
   /// il n'a plus lieu d'être.
   Future<void> closeOrphan() async {
@@ -125,7 +251,7 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
 
   Future<void> start() async {
     if (value.busy || value.active) return;
-    value = const LiveShareState(busy: true);
+    value = LiveShareState(busy: true, sensors: _sensors);
     try {
       // La position d'abord : inutile d'ouvrir un lien qui ne montrerait rien.
       await gps.ensureReady();
@@ -144,16 +270,20 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
             onError: (Object e) => debugPrint('[partage] GPS : $e'),
           );
       _timer = Timer.periodic(tick, (_) => _heartbeat());
-      value = LiveShareState(url: session.url);
+      value = LiveShareState(url: session.url, sensors: _sensors);
       _historyDue = true;
+      _clearDue = false;
+      _resetSamples();
       unawaited(_sendHistory());
+      unawaited(_sendSamples());
     } on GpsUnavailable catch (e) {
-      value = LiveShareState(error: LiveShareError.gps, message: e.message);
+      value = LiveShareState(
+          error: LiveShareError.gps, message: e.message, sensors: _sensors);
     } on LiveShareFailure catch (e) {
-      value = LiveShareState(error: e.error);
+      value = LiveShareState(error: e.error, sensors: _sensors);
     } catch (e) {
       debugPrint('[partage] ouverture : $e');
-      value = const LiveShareState(error: LiveShareError.network);
+      value = LiveShareState(error: LiveShareError.network, sensors: _sensors);
     }
   }
 
@@ -187,7 +317,7 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
     _fixes = null;
     _timer?.cancel();
     _session = null;
-    value = const LiveShareState();
+    value = LiveShareState(sensors: _sensors);
   }
 
   void _onFix(GpsFix fix) {
@@ -206,6 +336,8 @@ class LiveShareController extends ValueNotifier<LiveShareState> {
   /// nouvelles.
   void _heartbeat() {
     unawaited(_sendHistory());
+    unawaited(_sendSamples());
+    unawaited(_clearSamples());
     final sentAt = _sentAt;
     if (sentAt != null && clock().difference(sentAt) < const Duration(seconds: 60)) {
       return;

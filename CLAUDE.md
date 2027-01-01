@@ -175,12 +175,19 @@ aucun passage par la page web. Menu : accueil (onglet Départ), menu ⋮ de sort
 bloc `live_share` ; avec ou sans carte.
 
 - Ouverture avec la session (WebView hors écran + jeton CSRF), puis envois et
-  arrêt avec la **clé du partage** (`X-Live-Key`), **deux dépôts**
+  arrêt avec la **clé du partage** (`X-Live-Key`, connexion réutilisée), **deux
+  dépôts**
   (`LiveSharesController#push`/`finish`).
 - Fermeture : `LiveShareGuard.kt` (balayage des récentes, retour qui détruit
   l'activité) ; sinon arrêt au lancement suivant (`live_share.json`) ; en
   dernier recours le site expire après 4 h sans nouvelles (signe de vie chaque
   minute, même sans fix).
+
+- **Capteurs, sur demande** (`setSensors`, interrupteur de la feuille, éteint
+  par défaut, gardé dans `live_share.json.sensors`) : pendant un enregistrement,
+  lots toutes les 30 s (`sampleRows`, format partagé avec `LiveShare` côté
+  site), lus à la suite par `RideStore.pointsAfter` ; l'offset n'avance qu'après
+  un envoi réussi, `reset` au changement de sortie. Éteindre efface côté site.
 
 ## Boutons
 

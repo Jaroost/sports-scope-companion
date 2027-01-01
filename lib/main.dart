@@ -227,6 +227,12 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
       if (!_recorder.isActive || session == null) return const [];
       return widget.rides.points(session.id);
     },
+    samples: (lastId, offset) async {
+      final id = _recorder.isActive ? _recorder.session?.id : lastId;
+      if (id == null) return null;
+      final next = await widget.rides.pointsAfter(id, id == lastId ? offset : 0);
+      return (id: id, points: next.points, offset: next.offset);
+    },
   );
 
   final _navigatorKey = GlobalKey<NavigatorState>();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:sports_scope_companion/live_share/live_share_api.dart';
 import 'package:sports_scope_companion/live_share/live_share_platform.dart';
 import 'package:sports_scope_companion/recording/gps_fix.dart';
 import 'package:sports_scope_companion/recording/gps_source.dart';
+import 'package:sports_scope_companion/recording/ride_store.dart';
 import 'package:sports_scope_companion/recording/track_point.dart';
 
 class _Gps implements GpsSource {
@@ -39,6 +41,25 @@ class _Api extends LiveShareApi {
     List<List<num>> points,
   ) async {
     trails.add(points);
+    return reply;
+  }
+
+  final batches = <({int rows, bool reset})>[];
+  int cleared = 0;
+
+  @override
+  Future<LiveShareReply> pushSamples(
+    LiveShareSession session,
+    List<List<num?>> rows, {
+    bool reset = false,
+  }) async {
+    batches.add((rows: rows.length, reset: reset));
+    return reply;
+  }
+
+  @override
+  Future<LiveShareReply> clearSamples(LiveShareSession session) async {
+    cleared++;
     return reply;
   }
 
@@ -202,5 +223,62 @@ void main() {
     expect(due(20, 3), isFalse);
     expect(due(20, 20), isTrue);
     expect(due(60, 0), isTrue);
+  });
+
+  LiveShareController sensing(List<TrackPoint> recorded) => LiveShareController(
+        gps: gps,
+        store: Future.value(store),
+        api: api,
+        guard: guard,
+        create: () async => _session,
+        samplePeriod: Duration.zero,
+        samples: (lastId, offset) async {
+          final from = lastId == 'ride' ? offset : 0;
+          return (id: 'ride', points: recorded.sublist(from), offset: recorded.length);
+        },
+      );
+
+  test('les capteurs ne partent que sur demande, et seulement la suite', () async {
+    final recorded = [point(46.9, 1), point(46.9, 2)];
+    final sharing = sensing(recorded);
+    addTearDown(sharing.dispose);
+
+    await sharing.start();
+    await pumpEventQueue();
+    expect(api.batches, isEmpty);
+
+    await sharing.setSensors(true);
+    recorded.add(point(46.9, 3));
+    await sharing.setSensors(false);
+    expect(api.batches, [(rows: 2, reset: true)]);
+    expect(api.cleared, 1);
+    expect(await store.readSensors(), isFalse);
+  });
+
+  test('un lot refusé est renvoyé tel quel', () async {
+    final sharing = sensing([point(46.9, 1)]);
+    addTearDown(sharing.dispose);
+    await sharing.start();
+
+    api.reply = LiveShareReply.failed;
+    await sharing.setSensors(true);
+    api.reply = LiveShareReply.ok;
+    await sharing.setSensors(false);
+    await sharing.setSensors(true);
+    expect(api.batches, [(rows: 1, reset: true), (rows: 1, reset: true)]);
+  });
+
+  test('la suite d\'une sortie se lit sans la dernière ligne en cours', () async {
+    final rides = RideStore(directory);
+    final file = rides.pointsFileFor('ride');
+    await file.create(recursive: true);
+    String line(int second) => jsonEncode(point(46.9, second).toJson());
+    await file.writeAsString('${line(1)}\n${line(2)}\n{"t":');
+
+    final first = await rides.pointsAfter('ride', 0, max: 1);
+    expect(first.points, hasLength(1));
+    final second = await rides.pointsAfter('ride', first.offset);
+    expect(second.points.single.at, point(46.9, 2).at.toUtc());
+    expect((await rides.pointsAfter('ride', second.offset)).points, isEmpty);
   });
 }
