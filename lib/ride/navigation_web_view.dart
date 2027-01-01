@@ -507,6 +507,18 @@ class NavigationWebController {
     }
   }
 
+  /// Pousse la trace de la journée de ski, que la page fait analyser par le
+  /// serveur (`skiLive.ts`). `?.` : un site plus ancien l'ignore.
+  Future<void> pushSkiSamples(List<List<num?>> rows, {required bool reset}) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.pushSkiSamples?.(${jsonEncode(rows)}, $reset));',
+      );
+    } catch (e) {
+      debugPrint('[web] trace de ski ignorée : $e');
+    }
+  }
+
   /// Active ou coupe la détection du col en navigation libre
   /// (`ClimbSettings.freeDetect`). Rejoué à chaque `ready`, comme
   /// [setFreeClimbProfile] ; `?.` : un site plus ancien garde la détection.

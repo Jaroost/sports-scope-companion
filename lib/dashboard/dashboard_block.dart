@@ -132,6 +132,7 @@ sealed class DashboardBlock {
       'weather_compact' => WeatherCompactBlock(color: color, textColor: textColor),
       'wind' => WindBlock(color: color, textColor: textColor),
       'sun_ahead' => SunAheadBlock(color: color, textColor: textColor),
+      'ski_pistes' => SkiPistesBlock(color: color, textColor: textColor),
       'live_share' => LiveShareBlock(
           mode: _modeOf(raw['mode'], LiveShareMode.values),
           color: color,
@@ -2108,6 +2109,21 @@ class SunAheadBlock extends DashboardBlock {
 
   @override
   int get hashCode => Object.hash(color, textColor);
+}
+
+/// D− de la journée de ski par couleur de piste. La donnée vient de la page,
+/// comme [SunAheadBlock] : rien sans carte dans le profil.
+class SkiPistesBlock extends DashboardBlock {
+  const SkiPistesBlock({super.color, super.textColor});
+
+  @override
+  bool operator ==(Object other) =>
+      other is SkiPistesBlock &&
+      other.color == color &&
+      other.textColor == textColor;
+
+  @override
+  int get hashCode => Object.hash(SkiPistesBlock, color, textColor);
 }
 
 /// Le tour en cours comparé au tour précédent de la série manuelle

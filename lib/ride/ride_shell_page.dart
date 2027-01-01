@@ -68,6 +68,7 @@ import 'route_climbs.dart';
 import 'route_profile.dart';
 import 'route_resupply.dart';
 import 'route_sun.dart';
+import 'ski_day.dart';
 import 'stopwatch_registry.dart';
 import 'screen_policy.dart';
 import 'turn_proximity.dart';
@@ -296,6 +297,12 @@ class _RideShellPageState extends State<RideShellPage>
   /// L'exposition au soleil des prochains kilomètres (message `sun_ahead`,
   /// voir route_sun.dart). Lue par `SunAheadCard`.
   final _sun = RouteSunNotifier();
+
+  /// La journée de ski (message `ski_day`), et la trace qu'on lui envoie.
+  final _ski = SkiDayNotifier();
+  late final _skiFeed = SkiTrackFeed(widget.recorder.store);
+  static const _skiEveryS = 60;
+  int _skiDueIn = _skiEveryS;
 
   /// Le filtre POI choisi en roulant depuis la feuille, à rejouer après un
   /// rechargement de page (la page repart alors des préférences du compte).
@@ -1045,6 +1052,7 @@ class _RideShellPageState extends State<RideShellPage>
       routeProfile: _preset.hasMap ? _routeProfile : null,
       resupply: _preset.hasMap ? _resupply : null,
       sun: _preset.hasMap ? _sun : null,
+      ski: _preset.hasMap ? _ski : null,
       liveShare: widget.liveShare,
     );
 
@@ -1057,6 +1065,7 @@ class _RideShellPageState extends State<RideShellPage>
       _updateRadarWake();
       _updateReminders();
       _updateWorkout();
+      unawaited(_updateSkiDay());
       _updateDebugClimb();
       _checkNativeTurnAlert();
       // Avant _updateConditionalPages, qui en dépend via _nearCol.
@@ -3252,6 +3261,20 @@ class _RideShellPageState extends State<RideShellPage>
   /// `route_climbs` : la liste ordonnée des cols du tracé entier, poussée une
   /// fois par tracé (voir route_climbs.dart) — pas par col, contrairement à
   /// `climb_profile`.
+  /// Toutes les [_skiEveryS] secondes d'enregistrement, pousse à la page les
+  /// points nouveaux — seulement si le profil affiche du ski.
+  Future<void> _updateSkiDay() async {
+    final web = _web;
+    final session = widget.recorder.session;
+    if (web == null || session == null || !widget.recorder.isActive || !_preset.usesSkiDay) return;
+    if (--_skiDueIn > 0) return;
+    _skiDueIn = _skiEveryS;
+    final next = await _skiFeed.next(session.id);
+    if (!mounted) return;
+    // Envoi même sans point nouveau : la page retente après une coupure réseau.
+    await web.pushSkiSamples(next.rows, reset: next.reset);
+  }
+
   /// `route_profile` : le profil d'altitude du tracé entier, poussé une fois
   /// par tracé (voir route_profile.dart) — même cadence que `route_climbs`.
   /// `rider_profile` : les seuils du cycliste, relayés depuis le site.
@@ -3263,6 +3286,9 @@ class _RideShellPageState extends State<RideShellPage>
     switch (message['type']) {
       case 'ready':
         _web?.bridge.notifyPageReloaded();
+        // La page a oublié la trace : la renvoyer en entier, sans attendre.
+        _skiFeed.restart();
+        _skiDueIn = 5;
         // La page rechargée est repartie des préférences du compte : un filtre
         // POI choisi en roulant serait perdu sans ce renvoi.
         if (_poiFilterOverride case final keys?) {
@@ -3385,6 +3411,8 @@ class _RideShellPageState extends State<RideShellPage>
         _resupply.accept(message);
       case 'sun_ahead':
         _sun.accept(message);
+      case 'ski_day':
+        _ski.accept(message);
       case 'offline':
         _offline.accept(message);
         _maybeAutoDownloadOffline();
@@ -3487,6 +3515,7 @@ class _RideShellPageState extends State<RideShellPage>
     _nearbyPois.dispose();
     _resupply.dispose();
     _sun.dispose();
+    _ski.dispose();
     _climbExpanded.dispose();
     _offline.dispose();
     _pages.dispose();

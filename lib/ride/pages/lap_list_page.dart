@@ -14,6 +14,7 @@ import '../blocks/lap_delta_block.dart';
 import '../blocks/lap_summary_block.dart';
 import '../blocks/live_share_block.dart';
 import '../blocks/resupply_block.dart';
+import '../blocks/ski_pistes_block.dart';
 import '../blocks/sun_ahead_block.dart';
 import '../blocks/mark_lap_block.dart';
 import '../blocks/metric_trend_block.dart';
@@ -541,6 +542,11 @@ class _LapListBodyState extends State<LapListBody> {
           mode: liveShare.mode,
           color: liveShare.color,
           textColor: liveShare.textColor,
+        ),
+      final SkiPistesBlock pistes => SkiPistesCard(
+          ski: widget.sources.ski,
+          color: pistes.color,
+          textColor: pistes.textColor,
         ),
       final SunAheadBlock sunAhead => SunAheadCard(
           sun: widget.sources.sun,

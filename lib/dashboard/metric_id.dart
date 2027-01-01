@@ -19,6 +19,7 @@ import '../ride/nav_state.dart';
 import '../ride/route_climbs.dart';
 import '../ride/route_profile.dart';
 import '../ride/route_resupply.dart';
+import '../ride/ski_day.dart';
 import '../ride/route_sun.dart';
 import '../ride/stopwatch_registry.dart';
 import '../training/ride_load.dart';
@@ -96,12 +97,22 @@ enum MetricId {
   phoneAutonomy('phone_autonomy', 'Autonomie du téléphone', '', Icons.battery_5_bar),
   batteryMargin('battery_margin', 'Marge batterie', '', Icons.battery_alert),
 
+  /// La journée de ski, calculée par le site (voir [SkiDay]). Les attentes
+  /// s'écrivent en minutes:secondes.
+  skiRuns('ski_runs', 'Descentes', '', Icons.downhill_skiing),
+  skiDescent('ski_descent', 'D− à ski', 'm', Icons.downhill_skiing),
+  skiWaitLast('ski_wait_last', 'Dernière attente', '', Icons.hourglass_bottom),
+  skiWaitTotal('ski_wait_total', 'Attente totale', '', Icons.hourglass_full),
+  skiWaitAvg('ski_wait_avg', 'Attente moyenne', '', Icons.hourglass_empty),
+
   /// L'heure murale, **réservée aux cases de bandeau et d'encoche** : le site
   /// ne l'accepte pas dans un bloc `metric` de grille (où l'horloge est son
   /// propre genre, `ClockBlock`).
   clock('clock', 'Horloge', '', Icons.access_time);
 
   const MetricId(this.key, this.name, this.unit, this.icon);
+
+  bool get isSki => key.startsWith('ski_');
 
   /// La clé du contrat JSON. Écrite à la main plutôt que dérivée du nom Dart :
   /// renommer une valeur Dart ne doit pas casser les documents déjà servis par
@@ -271,6 +282,12 @@ enum MetricId {
       // (tic régulier) rafraîchit, le notifieur apporte les nouveaux paliers.
       // La marge croise en plus l'arrivée estimée, donc la page.
       MetricId.phoneAutonomy => [sources.recorder, if (sources.battery != null) sources.battery!],
+      MetricId.skiRuns ||
+      MetricId.skiDescent ||
+      MetricId.skiWaitLast ||
+      MetricId.skiWaitTotal ||
+      MetricId.skiWaitAvg =>
+        [sources.recorder, if (sources.ski != null) sources.ski!],
       MetricId.batteryMargin => [
           sources.recorder,
           if (sources.battery != null) sources.battery!,
@@ -509,6 +526,11 @@ enum MetricId {
       MetricId.wprimeBalance => _wprimeReading(sources),
       MetricId.phoneAutonomy => MetricReading(_phoneAutonomy(sources, fmt)),
       MetricId.batteryMargin => _batteryMarginReading(sources, fmt),
+      MetricId.skiRuns => _skiCount(sources.ski?.value?.runs),
+      MetricId.skiDescent => _skiCount(sources.ski?.value?.dropM),
+      MetricId.skiWaitLast => MetricReading(_skiWait(sources.ski?.value?.waitLastS)),
+      MetricId.skiWaitTotal => MetricReading(_skiWait(sources.ski?.value?.waitTotalS)),
+      MetricId.skiWaitAvg => MetricReading(_skiWait(sources.ski?.value?.waitAvgS)),
       MetricId.clock => MetricReading(formatClockHm(DateTime.now())),
     };
   }
@@ -867,6 +889,13 @@ enum MetricId {
     return eta == null ? null : formatClockHm(DateTime.now().add(eta));
   }
 
+  static MetricReading _skiCount(int? value) =>
+      MetricReading(value?.toString(), numericValue: value?.toDouble());
+
+  static String? _skiWait(int? seconds) => seconds == null
+      ? null
+      : '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
   /// Le temps de batterie qu'il reste au téléphone, au rythme de décharge des
   /// dernières minutes (voir [BatteryStatusNotifier.phoneAutonomy]). `null`
   /// tant que le recul manque, ou en charge — jamais une durée devinée sur un
@@ -1092,6 +1121,7 @@ class MetricSources {
     this.routeProfile,
     this.resupply,
     this.sun,
+    this.ski,
     this.liveShare,
     this.wPrime,
     this.battery,
@@ -1164,6 +1194,10 @@ class MetricSources {
   /// que [routeClimbs] — voir [SunAheadCard].
   final ValueListenable<RouteSunAhead?>? sun;
 
+  /// La journée de ski analysée par le site (message `ski_day`). **Nulle dans
+  /// un profil sans carte**, même raison que [routeClimbs].
+  final ValueListenable<SkiDay?>? ski;
+
   /// Le partage de position en direct ([LiveShareBlock]), avec ou sans carte.
   final LiveShareController? liveShare;
 
@@ -1205,6 +1239,7 @@ class MetricSources {
         routeProfile: routeProfile,
         resupply: resupply,
         sun: sun,
+        ski: ski,
         liveShare: liveShare,
         wPrime: wPrime,
         battery: battery,

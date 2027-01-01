@@ -294,6 +294,15 @@ class RidePreset {
     }
   }
 
+  /// Vrai si le profil affiche quelque chose de la journée de ski : la trace
+  /// n'est envoyée au site que dans ce cas.
+  bool get usesSkiDay {
+    bool ski(BandSlot? slot) => slot is BandMetricSlot && slot.metric.isSki;
+    return blocks.any((b) => b is SkiPistesBlock || (b is MetricBlock && b.metric.isSki)) ||
+        bands.any((band) => band.slots.any(ski)) ||
+        notch.any((n) => ski(n.left) || ski(n.right));
+  }
+
   /// Les minuteurs posés dans les pages, dans l'ordre du document : c'est le
   /// premier que vise la commande vocale.
   Iterable<TimerBlock> get timerBlocks => blocks.whereType<TimerBlock>();
