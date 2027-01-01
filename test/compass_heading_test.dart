@@ -154,8 +154,9 @@ void main() {
       expect(compass.offsetDeg, closeTo(0, 5));
 
       // Le nouveau désaccord doit persister driftStreak comparaisons de suite
-      // avant que le calibrage ne rouvre : le voici en cours de route.
-      for (var i = 0; i < compass.driftStreak; i++) {
+      // avant que le calibrage ne rouvre. La moyenne rapide met elle-même
+      // quelques comparaisons à franchir le seuil, qui s'ajoutent à la série.
+      for (var i = 0; i < compass.driftStreak + 4; i++) {
         compass.addCompass(90 + 90);
         compass.addCourse(courseDeg: 90, speedMps: 8);
       }
@@ -171,7 +172,7 @@ void main() {
       expect(compass.offsetDeg, closeTo(90, 5));
 
       compass.addCourse(courseDeg: 90, speedMps: 0);
-      compass.addCompass(0); // boussole brute, décalée de 90° du nouveau montage
+      compass.addCompass(180); // boussole brute, décalée de 90° du nouveau montage
       expect(compass.headingDeg, closeTo(90, 5));
     });
   });

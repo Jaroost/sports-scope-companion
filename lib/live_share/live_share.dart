@@ -1,0 +1,205 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+
+import '../recording/gps_fix.dart';
+import '../recording/gps_source.dart';
+import 'live_share_api.dart';
+import 'live_share_platform.dart';
+
+@immutable
+class LiveShareState {
+  const LiveShareState({this.url, this.busy = false, this.error, this.message});
+
+  /// Le lien public à donner — non nul seulement partage actif.
+  final String? url;
+
+  /// Ouverture en cours.
+  final bool busy;
+
+  /// Le dernier échec d'ouverture, et son détail quand le GPS en donne un.
+  final LiveShareError? error;
+  final String? message;
+
+  bool get active => url != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveShareState &&
+      other.url == url &&
+      other.busy == busy &&
+      other.error == error &&
+      other.message == message;
+
+  @override
+  int get hashCode => Object.hash(url, busy, error, message);
+}
+
+/// Une position au plus toutes les 10 s, et seulement si l'on a bougé ; à
+/// l'arrêt, une par minute suffit à dire « toujours là » sans vider la batterie
+/// ni le forfait. Même débit que la page web (`useLiveShare.ts`).
+bool shouldSendPosition({required Duration? since, required double movedM}) {
+  if (since == null) return true;
+  if (since < const Duration(seconds: 10)) return false;
+  return movedM >= 15 || since >= const Duration(seconds: 60);
+}
+
+/// Le partage de position en direct.
+///
+/// Il vit au niveau de l'application, pas d'une sortie : le lien reste valable
+/// tant qu'on ne l'arrête pas et que l'appli n'est pas fermée, carte ouverte ou
+/// non. D'où son propre abonnement au GPS.
+class LiveShareController extends ValueNotifier<LiveShareState> {
+  LiveShareController({
+    required this.gps,
+    required this.store,
+    this.api = const LiveShareApi(),
+    this.create = createLiveShare,
+    this.guard = const LiveShareGuard(),
+    this.tick = const Duration(seconds: 15),
+    this.clock = DateTime.now,
+  }) : super(const LiveShareState());
+
+  final GpsSource gps;
+  final Future<LiveShareStore> store;
+  final LiveShareApi api;
+  final Future<LiveShareSession> Function() create;
+  final LiveShareGuard guard;
+  final Duration tick;
+  final DateTime Function() clock;
+
+  LiveShareSession? _session;
+
+  /// Un partage arrêté dont le site n'a pas encore accusé réception.
+  LiveShareSession? _toStop;
+
+  StreamSubscription<GpsFix>? _fixes;
+  Timer? _timer;
+  Timer? _retry;
+  DateTime? _sentAt;
+  GpsFix? _sent;
+  bool _sending = false;
+  bool _disposed = false;
+
+  /// Au lancement : un partage resté sur disque est celui d'une appli fermée,
+  /// il n'a plus lieu d'être.
+  Future<void> closeOrphan() async {
+    final orphan = await (await store).read();
+    if (orphan == null || _session != null) return;
+    _toStop = orphan;
+    await _confirmStop();
+  }
+
+  Future<void> start() async {
+    if (value.busy || value.active) return;
+    value = const LiveShareState(busy: true);
+    try {
+      // La position d'abord : inutile d'ouvrir un lien qui ne montrerait rien.
+      await gps.ensureReady();
+      final session = await create();
+      if (_disposed) return;
+      _session = session;
+      // Le site n'a qu'un partage par compte : l'ancien vient de mourir.
+      _toStop = null;
+      _retry?.cancel();
+      await (await store).write(session);
+      await guard.arm(api.stopUri(session), session.key);
+      _sentAt = null;
+      _sent = null;
+      _fixes = gps.watch().listen(
+            _onFix,
+            onError: (Object e) => debugPrint('[partage] GPS : $e'),
+          );
+      _timer = Timer.periodic(tick, (_) => _heartbeat());
+      value = LiveShareState(url: session.url);
+    } on GpsUnavailable catch (e) {
+      value = LiveShareState(error: LiveShareError.gps, message: e.message);
+    } on LiveShareFailure catch (e) {
+      value = LiveShareState(error: e.error);
+    } catch (e) {
+      debugPrint('[partage] ouverture : $e');
+      value = const LiveShareState(error: LiveShareError.network);
+    }
+  }
+
+  /// Coupe l'envoi tout de suite, et retente l'arrêt côté site tant qu'il n'est
+  /// pas confirmé.
+  Future<void> stop() async {
+    final session = _session;
+    if (session == null) return;
+    _halt();
+    _toStop = session;
+    await _confirmStop();
+  }
+
+  Future<void> _confirmStop() async {
+    _retry?.cancel();
+    final session = _toStop;
+    if (session == null) return;
+    final reply = await api.stop(session);
+    if (_disposed || !identical(_toStop, session)) return;
+    if (reply == LiveShareReply.failed) {
+      _retry = Timer(const Duration(seconds: 30), _confirmStop);
+      return;
+    }
+    _toStop = null;
+    await (await store).write(null);
+    await guard.disarm();
+  }
+
+  void _halt() {
+    unawaited(_fixes?.cancel());
+    _fixes = null;
+    _timer?.cancel();
+    _session = null;
+    value = const LiveShareState();
+  }
+
+  void _onFix(GpsFix fix) {
+    final last = _sent;
+    final sentAt = _sentAt;
+    final due = shouldSendPosition(
+      since: sentAt == null ? null : clock().difference(sentAt),
+      movedM: last == null
+          ? double.infinity
+          : Geolocator.distanceBetween(last.lat, last.lng, fix.lat, fix.lng),
+    );
+    if (due) unawaited(_push(fix));
+  }
+
+  /// Sans fix (tunnel, intérieur), le lien expirerait côté site faute de
+  /// nouvelles.
+  void _heartbeat() {
+    final sentAt = _sentAt;
+    if (sentAt != null && clock().difference(sentAt) < const Duration(seconds: 60)) {
+      return;
+    }
+    unawaited(_push(null));
+  }
+
+  Future<void> _push(GpsFix? fix) async {
+    final session = _session;
+    if (session == null || _sending) return;
+    _sending = true;
+    _sentAt = clock();
+    if (fix != null) _sent = fix;
+    final reply = await api.push(session, fix);
+    _sending = false;
+    if (_disposed || !identical(_session, session)) return;
+    if (reply == LiveShareReply.gone) {
+      _halt();
+      await (await store).write(null);
+      await guard.disarm();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_fixes?.cancel());
+    _timer?.cancel();
+    _retry?.cancel();
+    super.dispose();
+  }
+}

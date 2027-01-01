@@ -11,10 +11,12 @@ import '../training/wprime_balance.dart';
 import '../account/site_session.dart';
 import '../ble/samples.dart';
 import '../ble/sensor_hub.dart';
-import '../dashboard/dashboard_block.dart' show LiveShareBlock, SunAheadBlock;
+import '../dashboard/dashboard_block.dart' show SunAheadBlock;
 import '../dashboard/companion_settings_store.dart';
 import '../dashboard/metric_id.dart';
 import '../dashboard/ride_preset.dart';
+import '../live_share/live_share.dart';
+import '../live_share/live_share_sheet.dart';
 import '../devices/known_devices_store.dart';
 import '../navigation/navigation_picker_sheet.dart';
 import '../navigation/navigation_target.dart';
@@ -65,7 +67,6 @@ import 'ride_pages.dart';
 import 'route_climbs.dart';
 import 'route_profile.dart';
 import 'route_resupply.dart';
-import 'live_share.dart';
 import 'route_sun.dart';
 import 'stopwatch_registry.dart';
 import 'screen_policy.dart';
@@ -144,10 +145,15 @@ class RideShellPage extends StatefulWidget {
     required this.companionSettings,
     required this.dataSaver,
     this.onGridMeasured,
+    this.liveShare,
     this.baseUrl = sportsScopeBaseUrl,
   });
 
   final NavigationTarget target;
+
+  /// Le partage de position, qui appartient à l'application : il continue après
+  /// le retour à l'accueil.
+  final LiveShareController? liveShare;
 
   /// Économie de données : coupe les requêtes non essentielles (tuiles hors
   /// couverture, POI, météo, catalogues) une fois la carte hors ligne
@@ -290,12 +296,6 @@ class _RideShellPageState extends State<RideShellPage>
   /// L'exposition au soleil des prochains kilomètres (message `sun_ahead`,
   /// voir route_sun.dart). Lue par `SunAheadCard`.
   final _sun = RouteSunNotifier();
-
-  /// Le partage de position en direct : l'ordre part à la page, qui parle au
-  /// site (message `live_share`, voir live_share.dart). Lu par `LiveShareControl`.
-  late final _liveShare = LiveShareController(
-    command: (on) => _web?.setLiveShare(on) ?? Future.value(),
-  );
 
   /// Le filtre POI choisi en roulant depuis la feuille, à rejouer après un
   /// rechargement de page (la page repart alors des préférences du compte).
@@ -1045,7 +1045,7 @@ class _RideShellPageState extends State<RideShellPage>
       routeProfile: _preset.hasMap ? _routeProfile : null,
       resupply: _preset.hasMap ? _resupply : null,
       sun: _preset.hasMap ? _sun : null,
-      liveShare: _preset.hasMap ? _liveShare : null,
+      liveShare: widget.liveShare,
     );
 
     // Deux déclencheurs pour une seule décision : le pont pour les fronts, le
@@ -2700,6 +2700,9 @@ class _RideShellPageState extends State<RideShellPage>
     }
   }
 
+  Future<void> _showLiveShare() =>
+      showLiveShareSheet(context, widget.liveShare!);
+
   /// La feuille « POI à proximité » : les cases de catégories (elles pilotent la
   /// carte via `setPoiFilter`) et la liste des POI visibles, triés et fléchés
   /// depuis la position courante. Le pendant natif du panneau POI de la page
@@ -3273,11 +3276,6 @@ class _RideShellPageState extends State<RideShellPage>
         unawaited(_web?.setMapControls(_preset.mapControls) ?? Future.value());
         // Le calcul du soleil (relief + forêts, tuiles à charger) n'est fait que
         // pour un profil qui porte le bloc.
-        // Un partage démarré avant un rechargement de la page continue : on relit
-        // son état plutôt que de l'afficher « arrêté » à tort.
-        if (_preset.blocks.any((b) => b is LiveShareBlock)) {
-          unawaited(_web?.liveShareStatus() ?? Future.value());
-        }
         unawaited(_web?.setSunAhead(_preset.blocks.any((b) => b is SunAheadBlock)) ?? Future.value());
         final nav = _preset.navigation;
         if (nav.hasRouting) {
@@ -3387,8 +3385,6 @@ class _RideShellPageState extends State<RideShellPage>
         _resupply.accept(message);
       case 'sun_ahead':
         _sun.accept(message);
-      case 'live_share':
-        _liveShare.accept(message);
       case 'offline':
         _offline.accept(message);
         _maybeAutoDownloadOffline();
@@ -3491,7 +3487,6 @@ class _RideShellPageState extends State<RideShellPage>
     _nearbyPois.dispose();
     _resupply.dispose();
     _sun.dispose();
-    _liveShare.dispose();
     _climbExpanded.dispose();
     _offline.dispose();
     _pages.dispose();
@@ -4190,6 +4185,7 @@ class _RideShellPageState extends State<RideShellPage>
           powerCalibrationAvailable(widget.hub) ? _calibratePower : null,
       // Sans carte, il n'y a ni POI ni filtre à piloter.
       onNearbyPois: _preset.hasMap ? _showNearbyPois : null,
+      onShareLocation: widget.liveShare == null ? null : _showLiveShare,
       onVoiceDestination: _preset.hasMap ? _voiceDestination : null,
       // Sans rapport avec la carte, contrairement aux commandes ci-dessus :
       // l'économie de données coupe aussi la météo et les catalogues, utiles

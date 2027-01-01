@@ -104,6 +104,12 @@
                     android:pathPattern="/routes/.*/navigate"/>
             </intent-filter>
         </activity>
+        <!-- Coupe le partage de position quand l'appli est balayée des
+             récentes (LiveShareGuard.kt). -->
+        <service
+            android:name=".LiveShareGuardService"
+            android:exported="false"
+            android:stopWithTask="false"/>
         <!-- « Démarrer l'enregistrement ? » à la connexion de l'appareil choisi,
              appli fermée comprise (RideReminder.kt). Diffusion protégée : seul
              le système peut l'émettre. -->

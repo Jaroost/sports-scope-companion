@@ -93,7 +93,9 @@ class GeolocatorGpsSource implements GpsSource {
       intervalDuration: const Duration(seconds: 1),
       foregroundNotificationConfig: const ForegroundNotificationConfig(
         notificationTitle: 'Sports Scope',
-        notificationText: 'Enregistrement de la sortie en cours',
+        // Le même flux sert au partage de position, qui tourne aussi sans
+        // enregistrement : le texte vaut pour les deux.
+        notificationText: 'Sortie ou partage de position en cours',
         notificationChannelName: 'Enregistrement',
         enableWakeLock: true,
         // La notification ne se balaie pas : elle est le témoin qu'une sortie

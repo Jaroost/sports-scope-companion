@@ -493,30 +493,6 @@ class NavigationWebController {
     }
   }
 
-  /// Démarre ou arrête le partage de position en direct (`LiveShareController`).
-  /// La page répond par un message `live_share`. `?.` : un site plus ancien
-  /// n'expose pas la méthode — le contrôleur se débloque alors sur son délai.
-  Future<void> setLiveShare(bool on) async {
-    try {
-      await webView.runJavaScript(
-        'void (window.sportsScopeCompanion?.setLiveShare?.($on));',
-      );
-    } catch (e) {
-      debugPrint('[web] partage de position ignoré : $e');
-    }
-  }
-
-  /// Demande à la page l'état du partage (réponse : message `live_share`).
-  Future<void> liveShareStatus() async {
-    try {
-      await webView.runJavaScript(
-        'void (window.sportsScopeCompanion?.liveShareStatus?.());',
-      );
-    } catch (e) {
-      debugPrint('[web] état du partage ignoré : $e');
-    }
-  }
-
   /// Active le calcul du soleil / de l'ombre à venir (`SunAheadBlock`) — coûteux
   /// (tuiles de relief et de forêt), donc **éteint tant que l'appli ne le
   /// demande pas**, à l'inverse de [setFreeClimbProfile]. Rejoué à chaque

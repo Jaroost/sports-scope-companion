@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sports_scope_companion/live_share/live_share.dart';
+import 'package:sports_scope_companion/live_share/live_share_api.dart';
+import 'package:sports_scope_companion/live_share/live_share_platform.dart';
+import 'package:sports_scope_companion/recording/gps_fix.dart';
+import 'package:sports_scope_companion/recording/gps_source.dart';
+
+class _Gps implements GpsSource {
+  final fixes = StreamController<GpsFix>.broadcast();
+
+  @override
+  Future<void> ensureReady() async {}
+
+  @override
+  Stream<GpsFix> watch() => fixes.stream;
+}
+
+class _Api extends LiveShareApi {
+  _Api();
+
+  final sent = <String>[];
+  LiveShareReply reply = LiveShareReply.ok;
+
+  @override
+  Future<LiveShareReply> push(LiveShareSession session, GpsFix? fix) async {
+    sent.add(fix == null ? 'ping' : 'fix');
+    return reply;
+  }
+
+  @override
+  Future<LiveShareReply> stop(LiveShareSession session) async {
+    sent.add('stop ${session.token}');
+    return reply;
+  }
+}
+
+class _Guard extends LiveShareGuard {
+  _Guard();
+
+  bool armed = false;
+
+  @override
+  Future<void> arm(Uri stopUri, String key) async => armed = true;
+
+  @override
+  Future<void> disarm() async => armed = false;
+}
+
+const _session =
+    LiveShareSession(token: 'abc', key: 'cle', url: 'https://x/live/abc');
+
+void main() {
+  late Directory directory;
+  late LiveShareStore store;
+  late _Gps gps;
+  late _Api api;
+  late _Guard guard;
+  late LiveShareController controller;
+
+  setUp(() {
+    directory = Directory.systemTemp.createTempSync('live_share');
+    store = LiveShareStore(File('${directory.path}/live_share.json'));
+    gps = _Gps();
+    api = _Api();
+    guard = _Guard();
+    controller = LiveShareController(
+      gps: gps,
+      store: Future.value(store),
+      api: api,
+      guard: guard,
+      create: () async => _session,
+    );
+  });
+
+  tearDown(() {
+    controller.dispose();
+    directory.deleteSync(recursive: true);
+  });
+
+  GpsFix fix() => GpsFix(at: DateTime.now(), lat: 46.99, lng: 6.93);
+
+  test('démarrer publie le lien, le garde sur disque et arme la garde', () async {
+    await controller.start();
+    expect(controller.value.url, _session.url);
+    expect((await store.read())?.token, 'abc');
+    expect(guard.armed, isTrue);
+
+    gps.fixes.add(fix());
+    await pumpEventQueue();
+    expect(api.sent, ['fix']);
+  });
+
+  test('arrêter coupe le lien et efface la trace', () async {
+    await controller.start();
+    await controller.stop();
+    expect(controller.value.active, isFalse);
+    expect(api.sent, ['stop abc']);
+    expect(await store.read(), isNull);
+    expect(guard.armed, isFalse);
+  });
+
+  test('un arrêt non confirmé reste à refaire au prochain lancement', () async {
+    await controller.start();
+    api.reply = LiveShareReply.failed;
+    await controller.stop();
+    expect(controller.value.active, isFalse);
+    expect(await store.read(), isNotNull);
+    expect(guard.armed, isTrue);
+  });
+
+  test('un partage resté sur disque est coupé au lancement', () async {
+    await store.write(_session);
+    await controller.closeOrphan();
+    expect(api.sent, ['stop abc']);
+    expect(await store.read(), isNull);
+  });
+
+  test('le site ne connaît plus le partage : on cesse d\'émettre', () async {
+    await controller.start();
+    api.reply = LiveShareReply.gone;
+    gps.fixes.add(fix());
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.value.active, isFalse);
+    expect(gps.fixes.hasListener, isFalse);
+  });
+
+  test('un échec d\'ouverture ne laisse rien derrière', () async {
+    final failing = LiveShareController(
+      gps: gps,
+      store: Future.value(store),
+      api: api,
+      guard: guard,
+      create: () async =>
+          throw const LiveShareFailure(LiveShareError.signedOut),
+    );
+    await failing.start();
+    expect(failing.value.error, LiveShareError.signedOut);
+    expect(gps.fixes.hasListener, isFalse);
+    failing.dispose();
+  });
+
+  test('débit : 10 s au moins, puis un mouvement ou une minute', () {
+    bool due(int seconds, double moved) => shouldSendPosition(
+        since: Duration(seconds: seconds), movedM: moved);
+    expect(shouldSendPosition(since: null, movedM: 0), isTrue);
+    expect(due(5, 500), isFalse);
+    expect(due(20, 3), isFalse);
+    expect(due(20, 20), isTrue);
+    expect(due(60, 0), isTrue);
+  });
+}

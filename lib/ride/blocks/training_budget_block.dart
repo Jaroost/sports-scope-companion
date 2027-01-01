@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../ui/zone_colors.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -102,8 +104,13 @@ class TrainingBudgetCard extends StatelessWidget {
           // `FittedBox` la réduisait alors depuis une taille sans rapport
           // avec la case réelle.
           builder: (context, constraints) {
+            // Plancher : dans une case minuscule, la largeur moins les marges
+            // devenait négative. [ScaleToFit] réduit ensuite la carte.
             final width = constraints.hasBoundedWidth
-                ? constraints.maxWidth - BlockMetrics.natural.padding * 2
+                ? math.max(
+                    constraints.maxWidth - BlockMetrics.natural.padding * 2,
+                    _minWidth,
+                  )
                 : _naturalWidth;
             return BlockSurface(
               background: color,
@@ -120,6 +127,7 @@ class TrainingBudgetCard extends StatelessWidget {
   /// pratique — grille et page qui défile fournissent toutes deux une largeur
   /// bornée — gardé pour ne jamais construire une carte de largeur nulle.
   static const _naturalWidth = 240.0;
+  static const _minWidth = 80.0;
 
   /// L'écart entre les quatre sections empilées (titre, chiffres, barre,
   /// pastilles) — plus serré que [BlockMetrics.gap], utilisé lui pour l'écart
@@ -198,12 +206,20 @@ class TrainingBudgetCard extends StatelessWidget {
                 ),
               ),
               SizedBox(width: metrics.gap),
-              Text(
-                view.aside,
-                maxLines: 1,
-                style: TextStyle(
-                  color: ink.withValues(alpha: 0.6),
-                  fontSize: metrics.unitSize,
+              // Borné et réductible : dans une case étroite, ou avec une grande
+              // police système, il débordait de la ligne.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width * 0.6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    view.aside,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: ink.withValues(alpha: 0.6),
+                      fontSize: metrics.unitSize,
+                    ),
+                  ),
                 ),
               ),
             ],

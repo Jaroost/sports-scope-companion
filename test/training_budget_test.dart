@@ -280,7 +280,8 @@ void main() {
 
       expect(find.text('24 / 85'), findsOneWidget);
       expect(find.text('max 120'), findsOneWidget);
-      expect(find.text('Aujourd\'hui'), findsOneWidget);
+      // Le titre des cartes est en capitales.
+      expect(find.text('AUJOURD\'HUI'), findsOneWidget);
       // La fraîcheur signée : « −12 » et pas « 12 », le signe est l'information.
       expect(find.text('-12'), findsOneWidget);
       expect(find.text('1,18'), findsOneWidget);
@@ -317,8 +318,8 @@ void main() {
       await tester.runAsync(() => budgets.record(budgetOn(DateTime(2026, 8, 1))));
       await pump(tester);
 
-      expect(find.text('Aujourd\'hui'), findsNothing);
-      expect(find.textContaining('au 1/8'), findsOneWidget);
+      expect(find.text('AUJOURD\'HUI'), findsNothing);
+      expect(find.textContaining('AU 1/8'), findsOneWidget);
     });
 
     testWidgets('la semaine dit sa cible et ce qu\'il reste', (tester) async {

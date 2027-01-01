@@ -92,6 +92,7 @@ class DashboardPage extends StatelessWidget {
     this.mapStyleLabel = '',
     this.onCalibratePower,
     this.onNearbyPois,
+    this.onShareLocation,
     this.onVoiceDestination,
     this.dataSaver,
     this.onToggleDataSaver,
@@ -205,6 +206,9 @@ class DashboardPage extends StatelessWidget {
   /// la page web, masqué dans l'appli. Nulle dans un profil sans carte : sans
   /// page de navigation, il n'y a ni POI ni filtre à piloter.
   final VoidCallback? onNearbyPois;
+
+  /// Ouvrir la feuille de partage de position. Avec ou sans carte.
+  final VoidCallback? onShareLocation;
 
   /// « Aller à… » à la voix : dicter un lieu, le confirmer, lancer la navigation.
   /// Nulle dans un profil sans carte, comme [onNearbyPois].
@@ -766,6 +770,7 @@ class DashboardPage extends StatelessWidget {
               onDownloadOffline != null ||
               onMapStyle != null ||
               onCalibratePower != null ||
+              onShareLocation != null ||
               onToggleDataSaver != null ||
               onStartWorkout != null ||
               onSimulateClimb != null ||
@@ -800,6 +805,7 @@ class DashboardPage extends StatelessWidget {
       sources.recorder,
       if (nav != null) nav,
       if (offline != null) offline,
+      if (sources.liveShare != null) sources.liveShare!,
       if (dataSaver != null) dataSaver!,
     ];
 
@@ -901,6 +907,19 @@ class DashboardPage extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.mic_none),
                 title: Text('Aller à… (voix)'),
+              ),
+            ),
+          if (onShareLocation case final share?)
+            PopupMenuItem(
+              value: share,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(sources.liveShare?.value.active == true
+                    ? Icons.location_on
+                    : Icons.share_location),
+                title: Text(sources.liveShare?.value.active == true
+                    ? 'Position partagée'
+                    : 'Partager ma position'),
               ),
             ),
           if (onNearbyPois case final openPois?)

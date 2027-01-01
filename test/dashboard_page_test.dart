@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:sports_scope_companion/ride/blocks/zones_block.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +102,12 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  /// L'icône d'une ligne de zone : les cartes de moyennes portent les mêmes.
+  Finder zoneIcon(IconData icon) => find.descendant(
+        of: find.byType(ZonesCard),
+        matching: find.byIcon(icon),
+      );
+
   Future<void> pumpPage(
     WidgetTester tester, {
     List<RidePageSpec> menuPages = const [],
@@ -113,7 +120,7 @@ void main() {
   }) =>
       tester.pumpWidget(
         MaterialApp(
-          home: DashboardPage(
+          home: Scaffold(body: DashboardPage(
             page: effortPage,
             sources: sources,
             battery: ValueNotifier<List<BatteryStatus>>(const []),
@@ -124,7 +131,7 @@ void main() {
             onClearRoute: onClearRoute,
             onCalibratePower: onCalibratePower,
             onLeaveRide: onLeaveRide,
-          ),
+          )),
         ),
       );
 
@@ -143,7 +150,7 @@ void main() {
       find.text('Le temps par zone de puissance se remplit dès le départ.'),
       findsOneWidget,
     );
-    expect(find.text('Sortie non lancée'), findsOneWidget);
+    expect(find.text('SORTIE NON LANCÉE'), findsOneWidget);
     // Pas de zéros : un zéro se lit comme une mesure.
     expect(find.text('0 %'), findsNothing);
   });
@@ -159,7 +166,11 @@ void main() {
     // `runAsync`, l'appui resterait suspendu à sa première attente.
     await tester.runAsync(() async {
       await tester.tap(find.text('Démarrer l\'enregistrement'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // On attend le fait, pas un délai : sous la charge de la suite complète,
+      // 50 ms ne suffisaient pas toujours.
+      for (var i = 0; i < 200 && !recorder.isActive; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
     });
     await tester.pump();
 
@@ -194,7 +205,7 @@ void main() {
     // s'en apercevoir.
     expect(find.text('Enregistrement en pause'), findsOneWidget);
     // Les agrégats restent affichés : la sortie n'est pas terminée.
-    expect(find.text('Cardio (bpm)'), findsOneWidget);
+    expect(find.text('CARDIO (BPM)', findRichText: true), findsOneWidget);
 
     await tester.tap(find.text('Enregistrement en pause'));
     await tester.pump();
@@ -290,7 +301,7 @@ void main() {
 
       await pumpPage(tester);
 
-      expect(find.text('Temps par zone de puissance'), findsOneWidget);
+      expect(find.text('TEMPS PAR ZONE DE PUISSANCE'), findsOneWidget);
       expect(find.text('01:00'), findsOneWidget);
       expect(find.text('100 %'), findsOneWidget);
       // Z6 et Z7 n'existent pas côté cardio : les voir ici prouve que la carte
@@ -313,8 +324,8 @@ void main() {
 
       // Les deux cartes se ressemblent trait pour trait : sans l'icône, une
       // ligne peinte au milieu de l'écran ne dirait pas de quoi elle parle.
-      expect(find.byIcon(Icons.bolt), findsOneWidget);
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(zoneIcon(Icons.bolt), findsOneWidget);
+      expect(zoneIcon(Icons.favorite), findsOneWidget);
     });
 
     testWidgets('sans capteur de puissance, la carte attend sans zéros',
@@ -393,7 +404,7 @@ void main() {
       expect(lineColor(tester, 'Z4'), zoneColors['z4']);
       // Une seule ligne peinte : deux aplats ne diraient plus où l'on est.
       expect(lineColor(tester, 'Z2'), Colors.transparent);
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(zoneIcon(Icons.favorite), findsOneWidget);
     });
 
     testWidgets('elle suit le cardio sans attendre l\'histogramme',
@@ -422,7 +433,7 @@ void main() {
       for (final key in ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']) {
         expect(lineColor(tester, key), Colors.transparent);
       }
-      expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(zoneIcon(Icons.favorite), findsNothing);
     });
   });
 

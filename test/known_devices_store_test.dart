@@ -68,18 +68,17 @@ void main() {
     expect(store.devices.single.name, 'HRM-Pro');
   });
 
-  test('la liste est triée du plus récemment connecté au plus ancien',
+  test('l\'ordre est celui du classement : une reconnexion ne déplace rien',
       () async {
     final store = await openStore();
-    final now = DateTime(2026, 7, 27, 10);
-    await store.remember('vieux', name: 'Vieux', at: now);
-    await store.remember('recent', name: 'Récent', at: now.add(const Duration(hours: 2)));
-    await store.remember('milieu', name: 'Milieu', at: now.add(const Duration(hours: 1)));
+    await store.remember('premier', name: 'Premier');
+    await store.remember('second', name: 'Second');
+    await store.remember('premier', name: 'Premier');
 
-    expect(
-      store.devices.map((d) => d.remoteId),
-      ['recent', 'milieu', 'vieux'],
-    );
+    expect(store.devices.map((d) => d.remoteId), ['premier', 'second']);
+
+    await store.reorder(1, 0);
+    expect(store.devices.map((d) => d.remoteId), ['second', 'premier']);
   });
 
   test('oublier un appareil le retire du disque', () async {

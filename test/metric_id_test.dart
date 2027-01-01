@@ -96,7 +96,8 @@ void main() {
       // sans seuil connu du site, elles nomment le seuil manquant plutôt que
       // d'afficher un tiret qui se lirait comme un capteur débranché (cf. le
       // groupe « les zones » plus bas).
-      const named = {MetricId.hrZone, MetricId.powerZone};
+      // L'horloge, elle, ne dépend d'aucun capteur : elle a toujours l'heure.
+      const named = {MetricId.hrZone, MetricId.powerZone, MetricId.clock};
 
       for (final metric in MetricId.values) {
         if (named.contains(metric)) continue;
@@ -190,8 +191,12 @@ void main() {
     test('la mesure et sa zone sortent du même couple', () {
       hub.latestHeartRate.value = 155;
 
-      expect(MetricId.heartRate.read(sources), const MetricReading('155', zoneKey: 'z4'));
-      expect(MetricId.hrZone.read(sources), const MetricReading('Z4', zoneKey: 'z4'));
+      // La lecture porte aussi la valeur numérique (jauges) : on ne compare que
+      // ce qui se voit.
+      final rate = MetricId.heartRate.read(sources);
+      final zone = MetricId.hrZone.read(sources);
+      expect((rate.value, rate.zoneKey), ('155', 'z4'));
+      expect((zone.value, zone.zoneKey), ('Z4', 'z4'));
     });
 
     test('sans seuil, la case nomme le seuil manquant', () {

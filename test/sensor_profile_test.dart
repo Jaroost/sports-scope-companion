@@ -25,7 +25,7 @@ void main() {
 
     test('ignore les caractéristiques inconnues', () {
       final kinds = kindsFromCharacteristics([
-        Guid(uuid128(0x2A19)), // niveau de batterie : pas un profil capteur
+        Guid(uuid128(0x2A29)), // nom du fabricant : pas un profil capteur
         BleCharacteristics.variaThreats,
       ]);
 
@@ -65,9 +65,11 @@ void main() {
         containsAll([
           BleCharacteristics.heartRateMeasurement,
           BleCharacteristics.di2Gears,
+          BleCharacteristics.di2Buttons,
         ]),
       );
-      expect(decoders, hasLength(2));
+      // Le Di2 en a deux : la position des vitesses et les boutons D-Fly.
+      expect(decoders, hasLength(3));
     });
 
     test('rend des instances neuves à chaque appel', () {
@@ -85,9 +87,10 @@ void main() {
   });
 
   test('chaque profil est déclaré une seule fois et porte un libellé', () {
+    // `gears` est le seul à porter deux profils (vitesses et boutons D-Fly).
+    final characteristics = sensorProfiles.map((p) => p.characteristic);
+    expect(characteristics.toSet(), hasLength(sensorProfiles.length));
     final kinds = sensorProfiles.map((p) => p.kind).toList();
-
-    expect(kinds.toSet(), hasLength(kinds.length));
     // Tout SensorKind doit avoir son profil : la persistance et l'UI s'en
     // servent pour afficher un appareil sans être connecté.
     expect(kinds.toSet(), SensorKind.values.toSet());

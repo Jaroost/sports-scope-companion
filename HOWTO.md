@@ -74,6 +74,18 @@ Hors ligne, l'appli garde les derniers profils reçus. Sur une installation neuv
 sans réseau, elle ouvre son tableau de bord intégré — carte plus page Effort,
 exactement comme avant les profils.
 
+## Partager sa position
+
+« Partager ma position » : sur l'onglet Départ, ou dans le menu ⋮ pendant la
+sortie. Le partage démarre et Android propose à qui envoyer le lien (WhatsApp,
+SMS…). La personne voit où vous êtes sans compte. « Envoyer le lien » le renvoie,
+« Arrêter le partage » le coupe.
+
+Le lien reste valable tant que le partage n'est pas arrêté et que l'appli n'est
+pas fermée, même après être revenu à l'accueil. Si le téléphone s'éteint ou perd
+le réseau pour de bon, le site le coupe après 4 h sans nouvelles. Il faut être
+connecté à son compte pour ouvrir un partage.
+
 ## Calibrer le capteur de puissance
 
 La mise à zéro d'un capteur de puissance (compensation d'offset) se lance de

@@ -166,7 +166,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: DashboardPage(
+        home: Scaffold(body: DashboardPage(
           page: GridPageSpec(
             title: 'Mesures',
             rows: rows,
@@ -176,7 +176,7 @@ void main() {
           sources: sources,
           battery: ValueNotifier<List<BatteryStatus>>(const []),
           onGridMeasured: onGridMeasured,
-        ),
+        )),
       ),
     );
   }
@@ -272,7 +272,7 @@ void main() {
     // taille de la case qui décide d'en retirer une, c'est `ScaleToFit` qui
     // réduit l'ensemble pour que les sept zones tiennent quand même.
     expect(find.text('Z7'), findsOneWidget);
-    expect(find.text('Temps par zone de puissance'), findsOneWidget);
+    expect(find.text('TEMPS PAR ZONE DE PUISSANCE'), findsOneWidget);
   });
 
   testWidgets('dans une pleine page, la légende est là aussi', (tester) async {
@@ -325,7 +325,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: DashboardPage(
+        home: Scaffold(body: DashboardPage(
           page: ListPageSpec(
             title: 'Effort',
             blocks: [
@@ -334,7 +334,7 @@ void main() {
           ),
           sources: sources,
           battery: ValueNotifier<List<BatteryStatus>>(const []),
-        ),
+        )),
       ),
     );
 
@@ -345,11 +345,11 @@ void main() {
     // Les moyennes gardent leurs quatre cartes, et chacune ses trois lignes. Il
     // faut aller les chercher : une page qui défile ne construit que ce qu'elle
     // montre, et deux répartitions en zones tiennent déjà tout l'écran.
-    await tester.scrollUntilVisible(find.text('Cardio (bpm)'), 200);
-    expect(find.text('Cardio (bpm)'), findsOneWidget);
-    expect(find.text('Puissance (W)'), findsOneWidget);
-    expect(find.text('Cadence (tr/min)'), findsOneWidget);
-    expect(find.text('Vitesse (km/h)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('CARDIO (BPM)', findRichText: true), 200);
+    expect(find.text('CARDIO (BPM)', findRichText: true), findsOneWidget);
+    expect(find.text('PUISSANCE (W)', findRichText: true), findsOneWidget);
+    expect(find.text('CADENCE (TR/MIN)', findRichText: true), findsOneWidget);
+    expect(find.text('VITESSE (KM/H)', findRichText: true), findsOneWidget);
     expect(find.text('Moyen'), findsNWidgets(4));
     expect(find.text('Min'), findsNWidgets(4));
     expect(find.text('Max'), findsNWidgets(4));

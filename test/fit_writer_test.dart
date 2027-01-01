@@ -84,7 +84,9 @@ void main() {
     expect(summary.uint32(9), 4000, reason: 'distance totale en cm');
     expect(summary.uint32(7), 4000, reason: 'temps écoulé en ms');
     expect(summary.uint32(8), 5000, reason: '5 points = 5 s de chronomètre');
-    expect(summary.uint16(14), 12000, reason: 'vitesse moyenne (10..14 m/s)');
+    // Moyenne sur le temps roulé : chaque intervalle compte la vitesse de son
+    // point d'arrivée (11..14), le premier point n'en ouvre aucun.
+    expect(summary.uint16(14), 12500, reason: 'vitesse moyenne');
     expect(summary.uint16(15), 14000, reason: 'vitesse maxi');
     expect(summary.uint8(16), 122, reason: 'cardio moyen');
     expect(summary.uint8(17), 124, reason: 'cardio maxi');

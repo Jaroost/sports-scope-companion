@@ -30,6 +30,7 @@ lib/
   ble/          scan, GATT, hub           dashboard/ profils de sortie
   devices/      appareils appairés        lighting/  éclairage
   navigation/   cible, pont, luminosité   phone/     baromètre, lumière, boussole
+  live_share/   partage de position
   recording/    enregistreur, .fit        ride/      tableau de bord de sortie
   training/     budget de charge, TSS     ui/        tuiles partagées
   update/       nouvelle version dispo
@@ -164,6 +165,22 @@ Le menu d'actions n'est **pas configurable** (seule sortie nommée).
   sortie en cours est calculé ici (`rideTss` : NP/FTP, puis cardio/seuil, puis
   intensité par défaut). Sans carte, le composant le dit plutôt que d'afficher
   des zéros.
+
+## Partage de position (`lib/live_share/`)
+
+Lien public `/live/:token`, valable **tant qu'on ne l'arrête pas et que l'appli
+n'est pas fermée** — d'où un `LiveShareController` au niveau de
+`SportsScopeApp`, son propre abonnement GPS (même flux que l'enregistreur) et
+aucun passage par la page web. Menu : accueil (onglet Départ), menu ⋮ de sortie,
+bloc `live_share` ; avec ou sans carte.
+
+- Ouverture avec la session (WebView hors écran + jeton CSRF), puis envois et
+  arrêt avec la **clé du partage** (`X-Live-Key`), **deux dépôts**
+  (`LiveSharesController#push`/`finish`).
+- Fermeture : `LiveShareGuard.kt` (balayage des récentes, retour qui détruit
+  l'activité) ; sinon arrêt au lancement suivant (`live_share.json`) ; en
+  dernier recours le site expire après 4 h sans nouvelles (signe de vie chaque
+  minute, même sans fix).
 
 ## Boutons
 

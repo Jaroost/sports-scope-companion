@@ -44,6 +44,12 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Quitter par « retour » ferme l'appli sans passer par les récentes. */
+    override fun onDestroy() {
+        if (isFinishing) LiveShareGuard.stopNow()
+        super.onDestroy()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         remoteKeys?.dispose()
         remoteKeys = null
@@ -80,6 +86,8 @@ class MainActivity : FlutterActivity() {
         MediaControl(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         TorchControl(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+
+        LiveShareGuard.channel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COOKIES_CHANNEL)
             .setMethodCallHandler { call, result ->

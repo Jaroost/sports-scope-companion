@@ -14,7 +14,7 @@ import '../recording/ride_recorder.dart';
 import '../recording/ride_stats.dart';
 import '../ride/battery_status.dart';
 import '../ride/climb_profile.dart';
-import '../ride/live_share.dart';
+import '../live_share/live_share.dart';
 import '../ride/nav_state.dart';
 import '../ride/route_climbs.dart';
 import '../ride/route_profile.dart';
@@ -1164,8 +1164,7 @@ class MetricSources {
   /// que [routeClimbs] — voir [SunAheadCard].
   final ValueListenable<RouteSunAhead?>? sun;
 
-  /// Le partage de position en direct ([LiveShareBlock]). **Nul dans un profil
-  /// sans carte** : c'est la page de navigation qui parle au site.
+  /// Le partage de position en direct ([LiveShareBlock]), avec ou sans carte.
   final LiveShareController? liveShare;
 
   /// Le W′ balance en direct, calculé sur le téléphone à partir du capteur de

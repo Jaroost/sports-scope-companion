@@ -114,7 +114,7 @@ void main() {
 
     // Le jeu « sortie » d'abord : c'est celui qu'on a sous les yeux quand une
     // puissance qui dérive se remarque.
-    await tester.tap(find.text('W'));
+    await tester.tap(find.text('Puissance'));
     await tester.pump();
     expect(asked, 1);
 
@@ -123,7 +123,7 @@ void main() {
 
     // La case de zone aussi : elle est aussi fausse que le chiffre quand le
     // capteur dérive, et rien ne dit laquelle des deux le doigt vise.
-    await tester.tap(find.text('zone W'));
+    await tester.tap(find.text('Zone de puissance'));
     await tester.pump();
     expect(asked, 2);
   });
@@ -136,19 +136,19 @@ void main() {
     // Le geste du bandeau reste prioritaire là où il commence : ouvrir une boîte
     // de dialogue en pleine descente parce qu'on a glissé sur la mauvaise case
     // vaudrait mieux ne jamais brancher le tap.
-    await tester.fling(find.text('W'), const Offset(-200, 0), 800);
+    await tester.fling(find.text('Puissance'), const Offset(-200, 0), 800);
     await tester.pumpAndSettle();
 
     expect(asked, 0);
-    expect(find.text('zone W'), findsOneWidget);
+    expect(find.text('Zone de puissance'), findsOneWidget);
   });
 
   testWidgets('les autres cases du bandeau ne calibrent rien', (tester) async {
     var asked = 0;
     await pumpBandWithCalibration(tester, onCalibratePower: () => asked++);
 
-    await tester.tap(find.text('km/h'));
-    await tester.tap(find.text('durée'));
+    await tester.tap(find.text('Vitesse'));
+    await tester.tap(find.text('Durée'));
     await tester.pump();
 
     expect(asked, 0);
@@ -158,8 +158,8 @@ void main() {
       (tester) async {
     await pumpBand(tester);
 
-    expect(find.text('durée'), findsOneWidget);
-    expect(find.text('zone bpm'), findsNothing);
+    expect(find.text('Durée'), findsOneWidget);
+    expect(find.text('Zone cardio'), findsNothing);
 
     await tester.fling(
       find.byType(RideBottomBand),
@@ -168,9 +168,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('zone bpm'), findsOneWidget);
-    expect(find.text('zone W'), findsOneWidget);
-    expect(find.text('durée'), findsNothing);
+    expect(find.text('Zone cardio'), findsOneWidget);
+    expect(find.text('Zone de puissance'), findsOneWidget);
+    expect(find.text('Durée'), findsNothing);
     // Le point de tout ce chantier : le bandeau ne déplace plus le tableau de
     // bord, il ne fait que changer ce qu'il montre. Il n'a d'ailleurs plus rien
     // pour le déplacer — le paramètre de changement de page est parti avec les
@@ -205,7 +205,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('durée'), findsOneWidget);
+    expect(find.text('Durée'), findsOneWidget);
   });
 
   testWidgets('sans seuils connus, la zone nomme le seuil qui manque',
@@ -356,7 +356,7 @@ void main() {
 
     await pumpBand(tester);
 
-    expect(find.text('durée'), findsOneWidget);
+    expect(find.text('Durée'), findsOneWidget);
     expect(_boxColorsBehind(tester, '300'), contains(zoneColors['z5']));
   });
 

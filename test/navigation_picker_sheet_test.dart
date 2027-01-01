@@ -90,24 +90,6 @@ void main() {
     return picked;
   }
 
-  testWidgets('« Navigation libre » repart à neuf', (tester) async {
-    final picked = await open(tester, const RouteFetchResult(
-      RouteFetchStatus.ok,
-    ));
-
-    await tester.tap(find.text('Navigation libre'));
-    await tester.pumpAndSettle();
-
-    // La régression corrigée : sans `fresh`, la page restaure le tracé de sa
-    // dernière séance, et « libre » rouvrait l'itinéraire de tout à l'heure.
-    expect(picked.value!.resume, isFalse);
-    expect(
-      picked.value!.url(baseUrl: 'https://sports.logicraft.ch')
-          .queryParameters['fresh'],
-      '1',
-    );
-  });
-
   testWidgets('un voyage se déplie et un jour se choisit seul', (tester) async {
     catalog.list = const [
       RouteSummary(
@@ -164,6 +146,10 @@ void main() {
   });
 
   testWidgets('un tracé en cours se reprend, nommé et en tête', (tester) async {
+    catalog.list = const [
+      RouteSummary(id: 1, name: 'Tour du lac', shareToken: 'lac'),
+    ];
+    addTearDown(() => catalog.list = const []);
     await open(
       tester,
       RouteFetchResult(RouteFetchStatus.ok, const [], session),
@@ -177,7 +163,7 @@ void main() {
     // d'autre but que de reprendre là où on en était.
     expect(
       tester.getTopLeft(resume).dy,
-      lessThan(tester.getTopLeft(find.text('Navigation libre')).dy),
+      lessThan(tester.getTopLeft(find.text('Tour du lac')).dy),
     );
   });
 

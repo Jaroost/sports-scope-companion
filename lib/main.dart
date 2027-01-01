@@ -30,6 +30,9 @@ import 'devices/known_devices_store.dart';
 import 'devices/sensor_status_strip.dart';
 import 'devices/sensors_page.dart';
 import 'account/cookie_flush.dart';
+import 'live_share/live_share.dart';
+import 'live_share/live_share_platform.dart';
+import 'live_share/live_share_sheet.dart';
 import 'navigation/handoff_exchange.dart';
 import 'navigation/screen_dimmer.dart';
 import 'navigation/navigation_picker_sheet.dart';
@@ -214,6 +217,13 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
     sensorsOf: () => widget.settings.preset.sensors,
   );
 
+  /// Le partage de position, à cet étage : le lien vit autant que l'appli, pas
+  /// autant que la sortie.
+  late final _liveShare = LiveShareController(
+    gps: const SwitchableGpsSource(),
+    store: LiveShareStore.open(),
+  );
+
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _appLinks = AppLinks();
   StreamSubscription<Uri>? _linkSub;
@@ -250,6 +260,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
     super.initState();
     _listenForLinks();
     _linker.start();
+    unawaited(_liveShare.closeOrphan());
     _recorder.addListener(_tellReminder);
     // Après la première image : la navigation a besoin du navigateur.
     WidgetsBinding.instance.addPostFrameCallback(
@@ -297,6 +308,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
       trainingPrograms: widget.trainingPrograms,
       settings: widget.settings,
       dataSaver: widget.dataSaver,
+      liveShare: _liveShare,
       resume: _resume,
     );
   }
@@ -405,6 +417,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
       trainingPrograms: widget.trainingPrograms,
       settings: widget.settings,
       dataSaver: widget.dataSaver,
+      liveShare: _liveShare,
       resume: _resume,
       // Filet : si l'échange ci-dessus a échoué (hors ligne, jeton déjà
       // périmé) ou n'a pas eu lieu, `target` garde son jeton et le WebView de
@@ -465,6 +478,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
     _updates.dispose();
     _resume.dispose();
     _linker.dispose();
+    _liveShare.dispose();
     _relay.dispose();
     unawaited(_compass.stop());
     _recorder.dispose();
@@ -483,6 +497,7 @@ class _SportsScopeAppState extends State<SportsScopeApp> {
         devices: widget.devices,
         settings: widget.settings,
         dataSaver: widget.dataSaver,
+        liveShare: _liveShare,
         hub: _hub,
         linker: _linker,
         relay: _relay,
@@ -523,6 +538,7 @@ Future<void> openNavigation(
   required CompanionSettingsStore settings,
   required DataSaverStore dataSaver,
   required ValueNotifier<NavigationTarget?> resume,
+  LiveShareController? liveShare,
 
   /// Appelé au retour de la sortie, mais seulement si [target] porte encore un
   /// [NavigationTarget.handoffToken] à ce moment-là.
@@ -629,6 +645,7 @@ Future<void> openNavigation(
         trainingPrograms: trainingPrograms,
         companionSettings: settings,
         dataSaver: dataSaver,
+        liveShare: liveShare,
         // Ce que le tableau de bord mesure part au site au prochain
         // rafraîchissement : son éditeur cesse alors de supposer un téléphone.
         onGridMeasured: settings.recordGrid,
@@ -659,6 +676,7 @@ Future<void> openNavigation(
       trainingPrograms: trainingPrograms,
       settings: settings,
       dataSaver: dataSaver,
+      liveShare: liveShare,
       resume: resume,
     );
   }
@@ -818,6 +836,7 @@ class HomePage extends StatefulWidget {
     required this.dataSaver,
     required this.resume,
     required this.updates,
+    this.liveShare,
   });
 
   final KnownDevicesStore devices;
@@ -879,6 +898,9 @@ class HomePage extends StatefulWidget {
   /// l'application. Cet écran ne fait que montrer son résultat, quand il y en a
   /// un.
   final UpdateChecker updates;
+
+  /// Le partage de position — nul seulement dans les tests qui n'en ont pas.
+  final LiveShareController? liveShare;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -1276,6 +1298,7 @@ class _HomePageState extends State<HomePage>
     trainingPrograms: widget.trainingPrograms,
     settings: widget.settings,
     dataSaver: widget.dataSaver,
+    liveShare: widget.liveShare,
     resume: widget.resume,
   );
 
@@ -1397,6 +1420,10 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 12),
               _freeAndStopRow(),
+              if (widget.liveShare case final liveShare?) ...[
+                const SizedBox(height: 12),
+                _liveShareButton(liveShare),
+              ],
               const SizedBox(height: 12),
               // L'état des capteurs : la seule question à laquelle il faut
               // répondre avant de rouler.
@@ -1582,6 +1609,19 @@ class _HomePageState extends State<HomePage>
       );
     },
   );
+
+  /// Partager sa position sans même partir : le même menu qu'en sortie.
+  Widget _liveShareButton(LiveShareController liveShare) =>
+      ValueListenableBuilder<LiveShareState>(
+        valueListenable: liveShare,
+        builder: (context, state, _) => OutlinedButton.icon(
+          onPressed: () => showLiveShareSheet(context, liveShare),
+          icon: Icon(state.active ? Icons.location_on : Icons.share_location),
+          label: Text(
+            state.active ? 'Position partagée' : 'Partager ma position',
+          ),
+        ),
+      );
 
   /// Pause / reprise et fin de la sortie en cours, en tête de l'onglet Sorties.
   Widget _rideControls() {

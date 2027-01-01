@@ -2056,8 +2056,7 @@ class WindBlock extends DashboardBlock {
 }
 
 /// Démarre / arrête le partage de position en direct (lien public) — voir
-/// [LiveShareControl] (`live_share_block.dart`). C'est la page de navigation qui
-/// parle au site : absent sans carte dans le profil.
+/// [LiveShareControl] (`live_share_block.dart`).
 class LiveShareBlock extends DashboardBlock {
   const LiveShareBlock({
     this.mode = LiveShareMode.full,

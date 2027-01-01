@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../../dashboard/dashboard_block.dart';
-import '../live_share.dart';
+import '../../live_share/live_share.dart';
+import '../../live_share/live_share_api.dart';
+import '../../live_share/live_share_sheet.dart';
 import 'action_button.dart';
 
 /// Démarre / arrête le partage de position en direct — voir `LiveShareBlock`.
 ///
-/// Un tap démarre (et ouvre la feuille de partage sur le lien), un tap arrête ;
-/// un appui long, partage actif, rouvre la feuille pour renvoyer le lien. Pas
-/// d'arrêt au tap seul depuis un autre geste : le fond vert dit l'état, mais un
-/// partage de position qu'on coupe sans le vouloir est moins grave qu'un qu'on
-/// laisse ouvert — d'où un toggle simple, sans confirmation.
+/// Un tap démarre (et ouvre l'envoi du lien), un tap arrête ; un appui long,
+/// partage actif, renvoie le lien. Toggle simple, sans confirmation : couper un
+/// partage sans le vouloir est moins grave que d'en laisser un ouvert.
 class LiveShareControl extends StatelessWidget {
   const LiveShareControl({
     super.key,
@@ -20,7 +20,7 @@ class LiveShareControl extends StatelessWidget {
     this.textColor,
   });
 
-  /// `null` sans carte dans le profil : pas de page pour partager la position.
+  /// `null` hors de l'application (aperçus, tests).
   final LiveShareController? controller;
   final LiveShareMode mode;
   final Color? color;
@@ -30,7 +30,7 @@ class LiveShareControl extends StatelessWidget {
 
   static String _label(LiveShareState state) {
     if (state.busy) return 'Un instant…';
-    if (state.error == 'login') return 'Connexion requise';
+    if (state.error == LiveShareError.signedOut) return 'Connexion requise';
     if (state.error != null) return 'Échec — réessayer';
     return state.active ? 'Arrêter le partage' : 'Partager ma position';
   }
@@ -50,16 +50,21 @@ class LiveShareControl extends StatelessWidget {
     }
     return ValueListenableBuilder<LiveShareState>(
       valueListenable: live,
-      builder: (context, state, _) => DashboardActionButton(
-        icon: state.active ? Icons.location_on : Icons.share_location,
-        label: _label(state),
-        compact: mode == LiveShareMode.compact,
-        onPressed: state.busy ? null : live.toggle,
-        onLongPress: state.active ? live.share : null,
-        // Le fond réglé dans l'éditeur l'emporte : l'état se lit alors à l'icône.
-        color: color ?? (state.active ? _activeColor : null),
-        textColor: textColor,
-      ),
+      builder: (context, state, _) {
+        final url = state.url;
+        return DashboardActionButton(
+          icon: state.active ? Icons.location_on : Icons.share_location,
+          label: _label(state),
+          compact: mode == LiveShareMode.compact,
+          onPressed: state.busy
+              ? null
+              : () => state.active ? live.stop() : startAndSendLiveShare(live),
+          onLongPress: url == null ? null : () => sendLiveShareLink(url),
+          // Le fond réglé dans l'éditeur l'emporte : l'état se lit alors à l'icône.
+          color: color ?? (state.active ? _activeColor : null),
+          textColor: textColor,
+        );
+      },
     );
   }
 }

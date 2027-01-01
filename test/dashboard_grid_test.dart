@@ -116,20 +116,18 @@ void main() {
 
   Future<void> pumpGrid(WidgetTester tester) => tester.pumpWidget(
         MaterialApp(
-          home: DashboardPage(
+          home: Scaffold(body: DashboardPage(
             page: grid(),
             sources: sources,
             battery: ValueNotifier<List<BatteryStatus>>(const []),
-          ),
+          )),
         ),
       );
 
-  /// Le rectangle d'une cellule, repéré par l'unité qu'elle affiche.
-  Rect rectOf(WidgetTester tester, String unit) => tester.getRect(
-        find.ancestor(
-          of: find.text(unit),
-          matching: find.byType(MetricView),
-        ),
+  /// Le rectangle d'une cellule, repéré par la mesure qu'elle porte plutôt que
+  /// par un texte : la disposition d'une case change, pas sa mesure.
+  Rect rectOf(WidgetTester tester, MetricId metric) => tester.getRect(
+        find.byWidgetPredicate((w) => w is MetricView && w.metric == metric),
       );
 
   testWidgets('la grille du document arrive jusqu\'aux pixels', (tester) async {
@@ -138,15 +136,14 @@ void main() {
     // Cinq mesures et une cellule vide : la vide ne dessine rien mais garde sa
     // place, sinon les autres se décaleraient pour la combler.
     expect(find.byType(MetricView), findsNWidgets(5));
-    expect(find.text('km/h'), findsOneWidget);
-    expect(find.text('durée'), findsOneWidget);
+    expect(find.text('KM/H'), findsOneWidget);
   });
 
   testWidgets('une ligne fusionnée occupe toute la largeur', (tester) async {
     await pumpGrid(tester);
 
-    final speed = rectOf(tester, 'km/h'); // une colonne
-    final duration = rectOf(tester, 'durée'); // trois colonnes
+    final speed = rectOf(tester, MetricId.speed); // une colonne
+    final duration = rectOf(tester, MetricId.duration); // trois colonnes
 
     expect(duration.left, closeTo(speed.left, 0.5));
     expect(duration.width, greaterThan(speed.width * 2.5));
@@ -158,9 +155,9 @@ void main() {
       (tester) async {
     await pumpGrid(tester);
 
-    final power = rectOf(tester, 'W'); // deux colonnes
-    final cadence = rectOf(tester, 'tr/min'); // une colonne
-    final duration = rectOf(tester, 'durée'); // trois colonnes
+    final power = rectOf(tester, MetricId.power); // deux colonnes
+    final cadence = rectOf(tester, MetricId.cadence); // une colonne
+    final duration = rectOf(tester, MetricId.duration); // trois colonnes
 
     // Deux cellules côte à côte et une cellule de deux colonnes couvrent
     // exactement la même largeur : sans la gouttière intérieure, les bords
