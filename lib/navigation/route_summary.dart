@@ -43,6 +43,7 @@ class RouteSummary {
     this.updatedAt,
     this.previewSegments = const [],
     this.days = const [],
+    this.date,
   });
 
   final int id;
@@ -67,6 +68,12 @@ class RouteSummary {
   /// itinéraire ordinaire.
   final List<RouteSummary> days;
 
+  /// Pour un jour de voyage, la date prévue sur le site. Nulle si non datée.
+  final DateTime? date;
+
+  bool isOn(DateTime day) =>
+      date != null && date!.year == day.year && date!.month == day.month && date!.day == day.day;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -79,6 +86,7 @@ class RouteSummary {
           for (final s in previewSegments) {'c': s.category, 'd': s.path},
         ],
         'days': [for (final day in days) day.toJson()],
+        'date': date?.toIso8601String(),
       };
 
   /// Décode une entrée de `/api/routes`. Tolérant : ce qui manque vaut zéro, ce
@@ -107,6 +115,7 @@ class RouteSummary {
           : null,
       previewSegments: RoutePreviewSegment.listFrom(raw['preview_segments']),
       days: listFromPayload(raw['days']),
+      date: raw['date'] is String ? DateTime.tryParse(raw['date'] as String) : null,
     );
   }
 

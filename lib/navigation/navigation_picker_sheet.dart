@@ -62,8 +62,9 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
   RouteFetchStatus? _status;
   bool _refreshing = false;
 
-  /// Les voyages dont les jours sont dépliés.
-  final _expanded = <int>{};
+  /// Les voyages dont le pli a été inversé à la main. Un voyage dont un jour tombe
+  /// aujourd'hui est déplié d'office, les autres repliés.
+  final _toggled = <int>{};
 
   /// Le tracé que la page de navigation a laissé derrière elle, lu dans son
   /// stockage au rafraîchissement. Rien en cache ici : voir [RouteCatalogFetch].
@@ -282,7 +283,8 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
   /// ou le parcours entier, qui reste proposé en tête.
   Widget _routeEntry(RouteSummary route) {
     if (route.days.isEmpty) return _routeTile(route);
-    final open = _expanded.contains(route.id);
+    final today = DateTime.now();
+    final open = route.days.any((d) => d.isOn(today)) != _toggled.contains(route.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,7 +292,7 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
           route,
           detail: '${route.days.length} jours ${open ? '▴' : '▾'}',
           onTap: () => setState(() {
-            if (!_expanded.remove(route.id)) _expanded.add(route.id);
+            if (!_toggled.remove(route.id)) _toggled.add(route.id);
           }),
         ),
         if (open)
@@ -300,7 +302,16 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
               children: [
                 _routeTile(route, title: 'Tout le parcours'),
                 for (final (i, day) in route.days.indexed)
-                  _routeTile(day, title: _dayTitle(route, day, i)),
+                  _routeTile(
+                    day,
+                    title: _dayTitle(route, day, i),
+                    detail: day.isOn(today)
+                        ? 'aujourd\'hui'
+                        : day.date == null
+                        ? null
+                        : '${day.date!.day}.${day.date!.month}.',
+                    highlighted: day.isOn(today),
+                  ),
               ],
             ),
           ),
@@ -321,6 +332,7 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
     String? title,
     String? detail,
     VoidCallback? onTap,
+    bool highlighted = false,
   }) {
     return ListenableBuilder(
       listenable: OfflineBackgroundDownloads.instance,
@@ -328,7 +340,15 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
         final downloads = OfflineBackgroundDownloads.instance;
         final download = downloads.of(route.shareToken);
         return ListTile(
-          contentPadding: EdgeInsets.zero,
+          contentPadding: highlighted
+              ? const EdgeInsets.symmetric(horizontal: 8)
+              : EdgeInsets.zero,
+          selected: highlighted,
+          selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+          selectedColor: Theme.of(context).colorScheme.onPrimaryContainer,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(12)),
+          ),
           leading: RoutePreview(
             segments: route.previewSegments,
             fallback: _iconFor(route.activity),

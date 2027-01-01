@@ -135,6 +135,28 @@ void main() {
     expect(picked.value!.shareToken, 'j2');
   });
 
+  testWidgets('le jour daté d\'aujourd\'hui est déplié et surligné', (tester) async {
+    catalog.list = [
+      RouteSummary(
+        id: 1,
+        name: 'Tour',
+        shareToken: 'entier',
+        days: [
+          RouteSummary(id: 2, name: 'Tour · Jour 1', shareToken: 'j1', date: DateTime(2000)),
+          RouteSummary(id: 3, name: 'Tour · Jour 2', shareToken: 'j2', date: DateTime.now()),
+        ],
+      ),
+    ];
+    addTearDown(() => catalog.list = const []);
+    await open(tester, const RouteFetchResult(RouteFetchStatus.ok));
+
+    bool selected(String title) => tester
+        .widget<ListTile>(find.widgetWithText(ListTile, title))
+        .selected;
+    expect(selected('Jour 2'), isTrue);
+    expect(selected('Jour 1'), isFalse);
+  });
+
   testWidgets('sans tracé en cours, rien à continuer', (tester) async {
     await open(tester, const RouteFetchResult(RouteFetchStatus.ok));
 
