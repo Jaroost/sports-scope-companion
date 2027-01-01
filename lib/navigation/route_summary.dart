@@ -42,6 +42,7 @@ class RouteSummary {
     this.activity,
     this.updatedAt,
     this.previewSegments = const [],
+    this.days = const [],
   });
 
   final int id;
@@ -61,6 +62,11 @@ class RouteSummary {
   /// ancien que l'appli — la ligne montre alors son pictogramme comme avant.
   final List<RoutePreviewSegment> previewSegments;
 
+  /// Les jours d'un voyage, dans l'ordre. Chacun est un itinéraire à part entière côté
+  /// site, avec son jeton : il se navigue et se télécharge comme un autre. Vide pour un
+  /// itinéraire ordinaire.
+  final List<RouteSummary> days;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -72,6 +78,7 @@ class RouteSummary {
         'preview_segments': [
           for (final s in previewSegments) {'c': s.category, 'd': s.path},
         ],
+        'days': [for (final day in days) day.toJson()],
       };
 
   /// Décode une entrée de `/api/routes`. Tolérant : ce qui manque vaut zéro, ce
@@ -99,6 +106,7 @@ class RouteSummary {
           ? DateTime.tryParse(raw['updated_at'] as String)
           : null,
       previewSegments: RoutePreviewSegment.listFrom(raw['preview_segments']),
+      days: listFromPayload(raw['days']),
     );
   }
 

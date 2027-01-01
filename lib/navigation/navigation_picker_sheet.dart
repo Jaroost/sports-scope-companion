@@ -62,6 +62,9 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
   RouteFetchStatus? _status;
   bool _refreshing = false;
 
+  /// Les voyages dont les jours sont dépliés.
+  final _expanded = <int>{};
+
   /// Le tracé que la page de navigation a laissé derrière elle, lu dans son
   /// stockage au rafraîchissement. Rien en cache ici : voir [RouteCatalogFetch].
   NavSessionSummary? _session;
@@ -176,7 +179,7 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
           ),
           sliver: SliverList.builder(
             itemCount: routes.length,
-            itemBuilder: (context, i) => _routeTile(routes[i]),
+            itemBuilder: (context, i) => _routeEntry(routes[i]),
           ),
         ),
       ],
@@ -275,7 +278,50 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
     );
   }
 
-  Widget _routeTile(RouteSummary route) {
+  /// Un voyage ne part pas au premier tap : il se déplie, et l'on choisit un jour —
+  /// ou le parcours entier, qui reste proposé en tête.
+  Widget _routeEntry(RouteSummary route) {
+    if (route.days.isEmpty) return _routeTile(route);
+    final open = _expanded.contains(route.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _routeTile(
+          route,
+          detail: '${route.days.length} jours ${open ? '▴' : '▾'}',
+          onTap: () => setState(() {
+            if (!_expanded.remove(route.id)) _expanded.add(route.id);
+          }),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: Column(
+              children: [
+                _routeTile(route, title: 'Tout le parcours'),
+                for (final (i, day) in route.days.indexed)
+                  _routeTile(day, title: _dayTitle(route, day, i)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Le site nomme « Voyage · Jour 2 » un jour sans titre : sous le voyage, le
+  /// préfixe répété ne ferait que pousser le numéro hors de la ligne.
+  static String _dayTitle(RouteSummary trip, RouteSummary day, int index) {
+    final prefix = '${trip.name} · ';
+    if (day.name.startsWith(prefix)) return day.name.substring(prefix.length);
+    return 'Jour ${index + 1} · ${day.name}';
+  }
+
+  Widget _routeTile(
+    RouteSummary route, {
+    String? title,
+    String? detail,
+    VoidCallback? onTap,
+  }) {
     return ListenableBuilder(
       listenable: OfflineBackgroundDownloads.instance,
       builder: (context, _) {
@@ -287,18 +333,19 @@ class _NavigationPickerSheetState extends State<NavigationPickerSheet> {
             segments: route.previewSegments,
             fallback: _iconFor(route.activity),
           ),
-          title: Text(route.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(title ?? route.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             download?.status == BackgroundDownloadStatus.running &&
                     download!.phase.isNotEmpty
                 ? '${download.pct} % · ${download.phase}'
                 : '${formatDistance(route.distanceM)} · '
-                      '${route.elevationGainM.round()} m D+',
+                      '${route.elevationGainM.round()} m D+'
+                      '${detail == null ? '' : ' · $detail'}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
           trailing: _offlineButton(route, downloads, download),
-          onTap: () => _pickRoute(route),
+          onTap: onTap ?? () => _pickRoute(route),
         );
       },
     );

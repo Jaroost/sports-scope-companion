@@ -21,7 +21,9 @@ class _StubFetch extends RouteCatalogFetch {
   final RouteFetchResult result;
 
   @override
-  Future<RouteFetchResult> run() async => result;
+  Future<RouteFetchResult> run({
+    void Function(Map<String, Set<String>> archives)? onArchives,
+  }) async => result;
 }
 
 /// Un catalogue qui n'écrit rien.
@@ -33,6 +35,11 @@ class _StubFetch extends RouteCatalogFetch {
 /// propre test (`route_catalog_store_test.dart`), là où elle a un sens.
 class _MemoryCatalog extends RouteCatalogStore {
   _MemoryCatalog() : super(File('/jamais-ecrit/route_catalog.json'));
+
+  List<RouteSummary> list = const [];
+
+  @override
+  List<RouteSummary> get routes => list;
 
   @override
   Future<void> record(List<RouteSummary> routes) async {}
@@ -99,6 +106,33 @@ void main() {
           .queryParameters['fresh'],
       '1',
     );
+  });
+
+  testWidgets('un voyage se déplie et un jour se choisit seul', (tester) async {
+    catalog.list = const [
+      RouteSummary(
+        id: 1,
+        name: 'Tour',
+        shareToken: 'entier',
+        days: [
+          RouteSummary(id: 2, name: 'Tour · Jour 1', shareToken: 'j1'),
+          RouteSummary(id: 3, name: 'Tour · Jour 2', shareToken: 'j2'),
+        ],
+      ),
+    ];
+    addTearDown(() => catalog.list = const []);
+    final picked = await open(
+      tester,
+      const RouteFetchResult(RouteFetchStatus.ok),
+    );
+
+    await tester.tap(find.text('Tour'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tout le parcours'), findsOneWidget);
+
+    await tester.tap(find.text('Jour 2'));
+    await tester.pumpAndSettle();
+    expect(picked.value!.shareToken, 'j2');
   });
 
   testWidgets('sans tracé en cours, rien à continuer', (tester) async {
