@@ -28,6 +28,45 @@ import 'band_metric_tile.dart';
 import 'swipe_zone.dart';
 import 'workout_band_tile.dart';
 
+/// La largeur de chaque côté de la bande, et le trou laissé à la caméra entre
+/// les deux.
+///
+/// `features` donne les bords réels de l'encoche matérielle, en pixels
+/// logiques. Elle ne **sépare** les deux valeurs que si elle est en haut avec
+/// de la place de part et d'autre (portrait). En paysage elle est sur un côté :
+/// les deux valeurs se partagent alors la largeur en deux moitiés égales, comme
+/// sur un écran sans encoche. La prendre pour une séparation laissait à l'une
+/// des deux une largeur nulle.
+({double start, double left, double gap, double right}) notchSidesFor({
+  required double width,
+  required double height,
+  required List<DisplayFeature> features,
+}) {
+  var start = 0.0;
+  var end = 0.0;
+
+  for (final feature in features) {
+    if (feature.type != DisplayFeatureType.cutout) continue;
+    final bounds = feature.bounds;
+    // Plus bas que la bande : elle ne la gêne pas.
+    if (bounds.top >= height) continue;
+
+    if (bounds.left > 0 && bounds.right < width) {
+      return (start: 0, left: bounds.left, gap: bounds.width, right: width - bounds.right);
+    }
+    // Dans un coin, ou sur un bord que la bande recouvre : ce côté-là rentre
+    // d'autant, pour que sa valeur ne passe pas sous la caméra.
+    if (bounds.left <= 0) {
+      start = math.max(start, bounds.right);
+    } else {
+      end = math.max(end, width - bounds.left);
+    }
+  }
+
+  final half = (width - start - end) / 2;
+  return (start: start, left: half, gap: 0, right: half);
+}
+
 /// La bande de l'encoche : jusqu'à une mesure de chaque côté de la caméra
 /// selfie, sur l'ancien emplacement de `RadarDistanceBadges` (retiré).
 ///
@@ -160,14 +199,11 @@ class _NotchBandState extends State<NotchBand> {
 
     // Chaque valeur centrée dans l'espace qui lui reste — à gauche ou à
     // droite de la caméra selfie — plutôt que collée au bord de l'écran.
-    // `displayFeatures` donne les bords réels de l'encoche matérielle, en
-    // pixels logiques ; sans elle (aucune encoche rapportée par l'OS), les
-    // deux valeurs se partagent la largeur en deux moitiés égales.
-    final totalWidth = MediaQuery.sizeOf(context).width;
-    final cutout = _cutoutOf(context);
-    final leftWidth = cutout != null ? cutout.bounds.left : totalWidth / 2;
-    final rightWidth = cutout != null ? totalWidth - cutout.bounds.right : totalWidth / 2;
-    final gapWidth = cutout != null ? cutout.bounds.width : 0.0;
+    final (:start, :left, :gap, :right) = notchSidesFor(
+      width: MediaQuery.sizeOf(context).width,
+      height: NotchBand.heightFor(context),
+      features: MediaQuery.displayFeaturesOf(context),
+    );
 
     return SwipeZone(
       behavior: HitTestBehavior.translucent,
@@ -183,20 +219,14 @@ class _NotchBandState extends State<NotchBand> {
           // seulement épouser son chiffre.
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(width: leftWidth, child: _cell(current.left)),
-            if (gapWidth > 0) SizedBox(width: gapWidth),
-            SizedBox(width: rightWidth, child: _cell(current.right)),
+            if (start > 0) SizedBox(width: start),
+            SizedBox(width: left, child: _cell(current.left)),
+            if (gap > 0) SizedBox(width: gap),
+            SizedBox(width: right, child: _cell(current.right)),
           ],
         ),
       ),
     );
-  }
-
-  static DisplayFeature? _cutoutOf(BuildContext context) {
-    for (final feature in MediaQuery.displayFeaturesOf(context)) {
-      if (feature.type == DisplayFeatureType.cutout) return feature;
-    }
-    return null;
   }
 
   // Une mesure remplit tout son côté (son fond de zone aussi) ; les autres
