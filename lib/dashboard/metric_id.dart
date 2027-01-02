@@ -97,13 +97,23 @@ enum MetricId {
   phoneAutonomy('phone_autonomy', 'Autonomie du téléphone', '', Icons.battery_5_bar),
   batteryMargin('battery_margin', 'Marge batterie', '', Icons.battery_alert),
 
-  /// La journée de ski, calculée par le site (voir [SkiDay]). Les attentes
-  /// s'écrivent en minutes:secondes.
+  /// La journée de ski, calculée par le site (voir [SkiDay]). Les attentes et la
+  /// pause s'écrivent en minutes:secondes. `_last` : la descente en cours, ou la
+  /// dernière.
   skiRuns('ski_runs', 'Descentes', '', Icons.downhill_skiing),
   skiDescent('ski_descent', 'D− à ski', 'm', Icons.downhill_skiing),
   skiWaitLast('ski_wait_last', 'Dernière attente', '', Icons.hourglass_bottom),
   skiWaitTotal('ski_wait_total', 'Attente totale', '', Icons.hourglass_full),
   skiWaitAvg('ski_wait_avg', 'Attente moyenne', '', Icons.hourglass_empty),
+  skiSpeedAvgLast('ski_speed_avg_last', 'Vit. moy. dern. descente', 'km/h', Icons.speed),
+  skiSpeedMaxLast('ski_speed_max_last', 'Vit. max dern. descente', 'km/h', Icons.speed),
+  skiSpeedAvg('ski_speed_avg', 'Vit. moy. descentes', 'km/h', Icons.speed),
+  skiSpeedMax('ski_speed_max', 'Vit. max descentes', 'km/h', Icons.speed),
+  skiHrAvgLast('ski_hr_avg_last', 'Cardio moy. dern. descente', 'bpm', Icons.favorite_border),
+  skiHrMaxLast('ski_hr_max_last', 'Cardio max dern. descente', 'bpm', Icons.favorite_border),
+  skiHrAvg('ski_hr_avg', 'Cardio moy. descentes', 'bpm', Icons.favorite_border),
+  skiHrMax('ski_hr_max', 'Cardio max descentes', 'bpm', Icons.favorite_border),
+  skiPauseLast('ski_pause_last', 'Pause dern. descente', '', Icons.pause_circle_outline),
 
   /// L'heure murale, **réservée aux cases de bandeau et d'encoche** : le site
   /// ne l'accepte pas dans un bloc `metric` de grille (où l'horloge est son
@@ -286,8 +296,19 @@ enum MetricId {
       MetricId.skiDescent ||
       MetricId.skiWaitLast ||
       MetricId.skiWaitTotal ||
-      MetricId.skiWaitAvg =>
+      MetricId.skiWaitAvg ||
+      MetricId.skiSpeedAvgLast ||
+      MetricId.skiSpeedMaxLast ||
+      MetricId.skiSpeedAvg ||
+      MetricId.skiSpeedMax ||
+      MetricId.skiPauseLast =>
         [sources.recorder, if (sources.ski != null) sources.ski!],
+      // Le cardio teinte la case à la zone du cycliste : il lui faut les seuils.
+      MetricId.skiHrAvgLast ||
+      MetricId.skiHrMaxLast ||
+      MetricId.skiHrAvg ||
+      MetricId.skiHrMax =>
+        [sources.recorder, sources.riderProfile, if (sources.ski != null) sources.ski!],
       MetricId.batteryMargin => [
           sources.recorder,
           if (sources.battery != null) sources.battery!,
@@ -531,6 +552,15 @@ enum MetricId {
       MetricId.skiWaitLast => MetricReading(_skiWait(sources.ski?.value?.waitLastS)),
       MetricId.skiWaitTotal => MetricReading(_skiWait(sources.ski?.value?.waitTotalS)),
       MetricId.skiWaitAvg => MetricReading(_skiWait(sources.ski?.value?.waitAvgS)),
+      MetricId.skiSpeedAvgLast => _skiSpeed(sources.ski?.value?.speedAvgLastMps),
+      MetricId.skiSpeedMaxLast => _skiSpeed(sources.ski?.value?.speedMaxLastMps),
+      MetricId.skiSpeedAvg => _skiSpeed(sources.ski?.value?.speedAvgMps),
+      MetricId.skiSpeedMax => _skiSpeed(sources.ski?.value?.speedMaxMps),
+      MetricId.skiHrAvgLast => _skiHr(sources.ski?.value?.hrAvgLast, profile),
+      MetricId.skiHrMaxLast => _skiHr(sources.ski?.value?.hrMaxLast, profile),
+      MetricId.skiHrAvg => _skiHr(sources.ski?.value?.hrAvg, profile),
+      MetricId.skiHrMax => _skiHr(sources.ski?.value?.hrMax, profile),
+      MetricId.skiPauseLast => MetricReading(_skiWait(sources.ski?.value?.pauseLastS)),
       MetricId.clock => MetricReading(formatClockHm(DateTime.now())),
     };
   }
@@ -891,6 +921,15 @@ enum MetricId {
 
   static MetricReading _skiCount(int? value) =>
       MetricReading(value?.toString(), numericValue: value?.toDouble());
+
+  static MetricReading _skiSpeed(double? metresPerSecond) =>
+      MetricReading(_kmh(metresPerSecond), numericValue: _kmhValue(metresPerSecond));
+
+  static MetricReading _skiHr(int? bpm, RiderProfile profile) => MetricReading(
+        bpm?.toString(),
+        numericValue: bpm?.toDouble(),
+        zoneKey: bpm == null ? null : profile.hrZoneFor(bpm)?.key,
+      );
 
   static String? _skiWait(int? seconds) => seconds == null
       ? null

@@ -16,6 +16,15 @@ class SkiDay {
     required this.waitTotalS,
     required this.waitAvgS,
     required this.pistes,
+    this.speedAvgLastMps,
+    this.speedMaxLastMps,
+    this.hrAvgLast,
+    this.hrMaxLast,
+    this.pauseLastS,
+    this.speedAvgMps,
+    this.speedMaxMps,
+    this.hrAvg,
+    this.hrMax,
   });
 
   final int runs;
@@ -29,12 +38,28 @@ class SkiDay {
   /// D− par couleur : `green`, `blue`, `red`, `black`, `yellow`, `off` (hors piste).
   final Map<String, int> pistes;
 
+  /// La descente en cours, ou la dernière. Nuls sans descente, et le cardio sans
+  /// capteur.
+  final double? speedAvgLastMps;
+  final double? speedMaxLastMps;
+  final int? hrAvgLast;
+  final int? hrMaxLast;
+  final int? pauseLastS;
+
+  /// Toutes les descentes de la journée, moyennes pondérées par le temps skié.
+  final double? speedAvgMps;
+  final double? speedMaxMps;
+  final int? hrAvg;
+  final int? hrMax;
+
   static SkiDay? fromJson(Map<dynamic, dynamic> json) {
     final runs = json['runs'];
     final drop = json['drop'];
     final total = json['waitTotal'];
     if (runs is! num || drop is! num || total is! num) return null;
     final pistes = json['pistes'];
+    double? speed(String key) => (json[key] as num?)?.toDouble();
+    int? whole(String key) => (json[key] as num?)?.round();
     return SkiDay(
       runs: runs.toInt(),
       dropM: drop.round(),
@@ -46,6 +71,15 @@ class SkiDay {
           for (final entry in pistes.entries)
             if (entry.value is num) '${entry.key}': (entry.value as num).round(),
       },
+      speedAvgLastMps: speed('speedAvgLast'),
+      speedMaxLastMps: speed('speedMaxLast'),
+      hrAvgLast: whole('hrAvgLast'),
+      hrMaxLast: whole('hrMaxLast'),
+      pauseLastS: whole('pauseLast'),
+      speedAvgMps: speed('speedAvg'),
+      speedMaxMps: speed('speedMax'),
+      hrAvg: whole('hrAvg'),
+      hrMax: whole('hrMax'),
     );
   }
 }
@@ -80,7 +114,7 @@ class SkiTrackFeed {
     _reset = true;
   }
 
-  /// `[epoch, lat, lng, altitude, distance, vitesse]`, et s'il faut repartir de zéro.
+  /// `[epoch, lat, lng, altitude, distance, vitesse, cardio]`, et s'il faut repartir de zéro.
   Future<({List<List<num?>> rows, bool reset})> next(String rideId) async {
     if (rideId != _rideId) {
       _rideId = rideId;
@@ -107,6 +141,7 @@ class SkiTrackFeed {
         point.baroAltitudeM ?? point.altitudeM,
         point.distanceM.round(),
         point.speedMps,
+        point.heartRate,
       ]);
     }
     return rows;
