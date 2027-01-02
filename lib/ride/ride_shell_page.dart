@@ -3342,6 +3342,9 @@ class _RideShellPageState extends State<RideShellPage>
               avalanche: _preset.hasLiveInfo(const {LiveInfoKind.avalanche}),
               piste: _preset.hasLiveInfo(const {LiveInfoKind.skiPiste}),
             ) ?? Future.value());
+        unawaited(_web?.setSkiPisteMap(
+              const {'alpine_ski', 'snowboard', 'skitour'}.contains(_preset.sport),
+            ) ?? Future.value());
         final nav = _preset.navigation;
         if (nav.hasRouting) {
           unawaited(_web?.setNavigationRouting(nav.routingSport!, nav.routingProfile!) ?? Future.value());

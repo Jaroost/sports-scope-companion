@@ -521,6 +521,19 @@ class NavigationWebController {
     }
   }
 
+  /// Dessine les pistes alentour sur la carte, à la couleur de leur difficulté.
+  /// Envoyé aussi à `false` : muette, la page suivrait le sport du tracé.
+  /// `?.` : un site plus ancien l'ignore.
+  Future<void> setSkiPisteMap(bool enabled) async {
+    try {
+      await webView.runJavaScript(
+        'void (window.sportsScopeCompanion?.setSkiPisteMap?.($enabled));',
+      );
+    } catch (e) {
+      debugPrint('[web] pistes sur la carte ignorées : $e');
+    }
+  }
+
   /// Pousse la trace de la journée de ski, que la page fait analyser par le
   /// serveur (`skiLive.ts`). `?.` : un site plus ancien l'ignore.
   Future<void> pushSkiSamples(List<List<num?>> rows, {required bool reset}) async {
