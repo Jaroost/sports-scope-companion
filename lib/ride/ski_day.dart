@@ -25,7 +25,11 @@ class SkiDay {
     this.speedMaxMps,
     this.hrAvg,
     this.hrMax,
+    this.record,
   });
+
+  /// La dernière descente comparable, et le meilleur temps au même endroit.
+  final SkiRecord? record;
 
   final int runs;
   final int dropM;
@@ -80,6 +84,30 @@ class SkiDay {
       speedMaxMps: speed('speedMax'),
       hrAvg: whole('hrAvg'),
       hrMax: whole('hrMax'),
+      record: SkiRecord.fromJson(json['record']),
+    );
+  }
+}
+
+@immutable
+class SkiRecord {
+  const SkiRecord({required this.run, required this.durationS, required this.pausedS, required this.bestS});
+
+  /// Numéro de la descente dans la journée.
+  final int run;
+  final int durationS;
+  final int pausedS;
+  final int bestS;
+
+  static SkiRecord? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final run = raw['run'], duration = raw['duration'], best = raw['best'];
+    if (run is! num || duration is! num || best is! num) return null;
+    return SkiRecord(
+      run: run.toInt(),
+      durationS: duration.round(),
+      pausedS: (raw['paused'] as num?)?.round() ?? 0,
+      bestS: best.round(),
     );
   }
 }

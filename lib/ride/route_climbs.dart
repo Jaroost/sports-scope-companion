@@ -23,7 +23,14 @@ class RouteClimb {
     this.category,
     this.name,
     this.profile,
+    this.targetW,
+    this.targetS,
   });
+
+  /// Plan d'effort du site : puissance conseillée et durée prévue du col. Nuls hors vélo,
+  /// sans FTP ni poids, ou face à un site plus ancien.
+  final int? targetW;
+  final int? targetS;
 
   /// Clé de dédoublonnage : l'index de départ du col côté site — même
   /// convention que [ClimbProfile.id], puisque c'est la même clé. Ne sert qu'à
@@ -71,6 +78,8 @@ class RouteClimb {
       category: raw['category'] is String ? raw['category'] as String : null,
       name: raw['name'] is String ? raw['name'] as String : null,
       profile: ClimbProfile.fromRouteClimbEntry(raw),
+      targetW: _toDouble(raw['targetW'])?.round(),
+      targetS: _toDouble(raw['targetS'])?.round(),
     );
   }
 }

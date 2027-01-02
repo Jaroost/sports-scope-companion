@@ -507,6 +507,20 @@ class NavigationWebController {
     }
   }
 
+  /// Active les calculs de montagne de la page (`companionMountain.ts`), éteints tant
+  /// qu'on ne les demande pas. `?.` : un site plus ancien les ignore.
+  Future<void> setMountain({required bool slope, required bool avalanche, required bool piste}) async {
+    try {
+      await webView.runJavaScript(
+        'window.sportsScopeCompanion?.setTerrainSlope?.($slope);'
+        'window.sportsScopeCompanion?.setAvalanche?.($avalanche);'
+        'void (window.sportsScopeCompanion?.setSkiPiste?.($piste));',
+      );
+    } catch (e) {
+      debugPrint('[web] montagne ignorée : $e');
+    }
+  }
+
   /// Pousse la trace de la journée de ski, que la page fait analyser par le
   /// serveur (`skiLive.ts`). `?.` : un site plus ancien l'ignore.
   Future<void> pushSkiSamples(List<List<num?>> rows, {required bool reset}) async {

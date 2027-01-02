@@ -283,10 +283,15 @@ class RidePreset {
   /// n'est envoyée au site que dans ce cas.
   bool get usesSkiDay {
     bool ski(BandSlot? slot) => slot is BandMetricSlot && slot.metric.isSki;
-    return blocks.any((b) => b is SkiPistesBlock || (b is MetricBlock && b.metric.isSki)) ||
+    return blocks.any((b) => b is SkiPistesBlock ||
+            (b is LiveInfoBlock && b.info == LiveInfoKind.skiRecord) || (b is MetricBlock && b.metric.isSki)) ||
         bands.any((band) => band.slots.any(ski)) ||
         notch.any((n) => ski(n.left) || ski(n.right));
   }
+
+  /// Vrai si une page porte l'une de ces cartes : ce qu'elle lit n'est calculé qu'alors.
+  bool hasLiveInfo(Set<LiveInfoKind> kinds) =>
+      blocks.any((b) => b is LiveInfoBlock && kinds.contains(b.info));
 
   /// Les minuteurs posés dans les pages, dans l'ordre du document : c'est le
   /// premier que vise la commande vocale.

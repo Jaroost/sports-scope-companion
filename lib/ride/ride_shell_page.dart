@@ -11,7 +11,7 @@ import '../training/wprime_balance.dart';
 import '../account/site_session.dart';
 import '../ble/samples.dart';
 import '../ble/sensor_hub.dart';
-import '../dashboard/dashboard_block.dart' show SunAheadBlock;
+import '../dashboard/dashboard_block.dart' show LiveInfoKind, SunAheadBlock;
 import '../dashboard/companion_settings_store.dart';
 import '../dashboard/metric_id.dart';
 import '../dashboard/ride_preset.dart';
@@ -67,7 +67,9 @@ import 'ride_pages.dart';
 import 'route_climbs.dart';
 import 'route_profile.dart';
 import 'route_resupply.dart';
+import 'mountain_data.dart';
 import 'route_sun.dart';
+import 'tour_day.dart';
 import 'ski_day.dart';
 import 'stopwatch_registry.dart';
 import 'screen_policy.dart';
@@ -300,6 +302,11 @@ class _RideShellPageState extends State<RideShellPage>
 
   /// La journée de ski (message `ski_day`), et la trace qu'on lui envoie.
   final _ski = SkiDayNotifier();
+  final _slope = ValueNotifier<TerrainSlope?>(null);
+  final _avalanche = ValueNotifier<Avalanche?>(null);
+  final _piste = ValueNotifier<SkiPisteNow?>(null);
+  late final _tour = TourDayTracker(widget.recorder.store);
+  int _tourDueIn = 0;
   late final _skiFeed = SkiTrackFeed(widget.recorder.store);
   static const _skiEveryS = 60;
   int _skiDueIn = _skiEveryS;
@@ -1064,6 +1071,10 @@ class _RideShellPageState extends State<RideShellPage>
       resupply: _preset.hasMap ? _resupply : null,
       sun: _preset.hasMap ? _sun : null,
       ski: _preset.hasMap ? _ski : null,
+      tour: _tour,
+      slope: _preset.hasMap ? _slope : null,
+      avalanche: _preset.hasMap ? _avalanche : null,
+      piste: _preset.hasMap ? _piste : null,
       liveShare: widget.liveShare,
     );
 
@@ -1077,6 +1088,7 @@ class _RideShellPageState extends State<RideShellPage>
       _updateReminders();
       _updateWorkout();
       unawaited(_updateSkiDay());
+      _updateTourDay();
       _updateDebugClimb();
       _checkNativeTurnAlert();
       // Avant _updateConditionalPages, qui en dépend via _nearCol.
@@ -3286,6 +3298,16 @@ class _RideShellPageState extends State<RideShellPage>
     await web.pushSkiSamples(next.rows, reset: next.reset);
   }
 
+  /// Toutes les 10 s d'enregistrement, relit les points nouveaux pour la journée de
+  /// ski de randonnée.
+  void _updateTourDay() {
+    final session = widget.recorder.session;
+    if (session == null || !_preset.hasLiveInfo(const {LiveInfoKind.tourClimb, LiveInfoKind.tourSummary})) return;
+    if (--_tourDueIn > 0) return;
+    _tourDueIn = 10;
+    unawaited(_tour.update(session.id));
+  }
+
   /// `route_profile` : le profil d'altitude du tracé entier, poussé une fois
   /// par tracé (voir route_profile.dart) — même cadence que `route_climbs`.
   /// `rider_profile` : les seuils du cycliste, relayés depuis le site.
@@ -3314,6 +3336,12 @@ class _RideShellPageState extends State<RideShellPage>
         // Le calcul du soleil (relief + forêts, tuiles à charger) n'est fait que
         // pour un profil qui porte le bloc.
         unawaited(_web?.setSunAhead(_preset.blocks.any((b) => b is SunAheadBlock)) ?? Future.value());
+        unawaited(_web?.setMountain(
+              // Le bulletin d'avalanche situe le versant : il lui faut la pente.
+              slope: _preset.hasLiveInfo(const {LiveInfoKind.tourSlope, LiveInfoKind.avalanche}),
+              avalanche: _preset.hasLiveInfo(const {LiveInfoKind.avalanche}),
+              piste: _preset.hasLiveInfo(const {LiveInfoKind.skiPiste}),
+            ) ?? Future.value());
         final nav = _preset.navigation;
         if (nav.hasRouting) {
           unawaited(_web?.setNavigationRouting(nav.routingSport!, nav.routingProfile!) ?? Future.value());
@@ -3424,6 +3452,12 @@ class _RideShellPageState extends State<RideShellPage>
         _sun.accept(message);
       case 'ski_day':
         _ski.accept(message);
+      case 'terrain_slope':
+        _slope.value = TerrainSlope.fromJson(message, DateTime.now()) ?? _slope.value;
+      case 'avalanche':
+        _avalanche.value = Avalanche.fromJson(message) ?? _avalanche.value;
+      case 'ski_piste':
+        _piste.value = SkiPisteNow.fromJson(message, DateTime.now()) ?? _piste.value;
       case 'offline':
         _offline.accept(message);
         _maybeAutoDownloadOffline();
@@ -3527,6 +3561,10 @@ class _RideShellPageState extends State<RideShellPage>
     _resupply.dispose();
     _sun.dispose();
     _ski.dispose();
+    _tour.dispose();
+    _slope.dispose();
+    _avalanche.dispose();
+    _piste.dispose();
     _climbExpanded.dispose();
     _offline.dispose();
     _pages.dispose();

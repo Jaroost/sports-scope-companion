@@ -14,6 +14,8 @@ import '../recording/ride_recorder.dart';
 import '../recording/ride_stats.dart';
 import '../ride/battery_status.dart';
 import '../ride/climb_profile.dart';
+import '../ride/mountain_data.dart';
+import '../ride/tour_day.dart';
 import '../live_share/live_share.dart';
 import '../ride/nav_state.dart';
 import '../ride/route_climbs.dart';
@@ -1161,6 +1163,10 @@ class MetricSources {
     this.resupply,
     this.sun,
     this.ski,
+    this.tour,
+    this.slope,
+    this.avalanche,
+    this.piste,
     this.liveShare,
     this.wPrime,
     this.battery,
@@ -1237,6 +1243,15 @@ class MetricSources {
   /// un profil sans carte**, même raison que [routeClimbs].
   final ValueListenable<SkiDay?>? ski;
 
+  /// La journée de ski de randonnée, calculée sur le téléphone.
+  final ValueListenable<TourDay?>? tour;
+
+  /// Pente, bulletin d'avalanche et piste en cours, poussés par la page. **Nuls dans un
+  /// profil sans carte**.
+  final ValueListenable<TerrainSlope?>? slope;
+  final ValueListenable<Avalanche?>? avalanche;
+  final ValueListenable<SkiPisteNow?>? piste;
+
   /// Le partage de position en direct ([LiveShareBlock]), avec ou sans carte.
   final LiveShareController? liveShare;
 
@@ -1279,6 +1294,10 @@ class MetricSources {
         resupply: resupply,
         sun: sun,
         ski: ski,
+        tour: tour,
+        slope: slope,
+        avalanche: avalanche,
+        piste: piste,
         liveShare: liveShare,
         wPrime: wPrime,
         battery: battery,

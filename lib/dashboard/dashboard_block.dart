@@ -133,6 +133,20 @@ sealed class DashboardBlock {
       'wind' => WindBlock(color: color, textColor: textColor),
       'sun_ahead' => SunAheadBlock(color: color, textColor: textColor),
       'ski_pistes' => SkiPistesBlock(color: color, textColor: textColor),
+      'workout_target' ||
+      'climb_pacing' ||
+      'tour_climb' ||
+      'tour_summary' ||
+      'tour_slope' ||
+      'avalanche' ||
+      'ski_piste' ||
+      'ski_record' =>
+        LiveInfoBlock(
+          info: LiveInfoKind.values.firstWhere((k) => k.key == raw['kind']),
+          mode: _modeOf(raw['mode'], LiveInfoMode.values),
+          color: color,
+          textColor: textColor,
+        ),
       'live_share' => LiveShareBlock(
           mode: _modeOf(raw['mode'], LiveShareMode.values),
           color: color,
@@ -2869,4 +2883,51 @@ class EmptyBlock extends DashboardBlock {
 
   @override
   int get hashCode => 0;
+}
+
+/// Une carte de quelques lignes, voir `LiveInfoCard` (`live_info_block.dart`). Un seul
+/// composant pour ces huit contenus : ils ne diffèrent que par ce qu'ils lisent.
+class LiveInfoBlock extends DashboardBlock {
+  const LiveInfoBlock({required this.info, this.mode = LiveInfoMode.full, super.color, super.textColor});
+
+  final LiveInfoKind info;
+
+  /// Seul [LiveInfoKind.workoutTarget] a deux modes.
+  final LiveInfoMode mode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveInfoBlock &&
+      other.info == info &&
+      other.mode == mode &&
+      other.color == color &&
+      other.textColor == textColor;
+
+  @override
+  int get hashCode => Object.hash(LiveInfoBlock, info, mode, color, textColor);
+}
+
+enum LiveInfoKind {
+  workoutTarget('workout_target'),
+  climbPacing('climb_pacing'),
+  tourClimb('tour_climb'),
+  tourSummary('tour_summary'),
+  tourSlope('tour_slope'),
+  avalanche('avalanche'),
+  skiPiste('ski_piste'),
+  skiRecord('ski_record');
+
+  const LiveInfoKind(this.key);
+
+  final String key;
+}
+
+enum LiveInfoMode with BlockMode {
+  full('full'),
+  compact('compact');
+
+  const LiveInfoMode(this.key);
+
+  @override
+  final String key;
 }
