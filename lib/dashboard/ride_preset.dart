@@ -266,31 +266,16 @@ class RidePreset {
   /// Tous les composants posés dans les pages, dans l'ordre du document —
   /// défilement et pages rangées derrière le menu confondus, grilles comme
   /// listes et pages de tours.
+  /// Les dispositions portrait d'abord, paysage ensuite : « le premier
+  /// minuteur du profil » reste celui du portrait.
   Iterable<DashboardBlock> get blocks sync* {
     for (final page in pages) {
-      switch (page) {
-        case LapListPageSpec(:final layout):
-          switch (layout) {
-            case LapBlocksLayout(:final blocks):
-              for (final placement in blocks) {
-                yield placement.block;
-              }
-            case LapGridLayout(:final cells):
-              for (final cell in cells) {
-                yield cell.block;
-              }
-          }
-        case ListPageSpec(:final blocks):
-          for (final placement in blocks) {
-            yield placement.block;
-          }
-        case GridPageSpec(:final cells):
-          for (final cell in cells) {
-            yield cell.block;
-          }
-        case MapPageSpec():
-          break;
-      }
+      final layout = page.layoutFor(landscape: false);
+      if (layout != null) yield* layout.blocks;
+    }
+    for (final page in pages) {
+      final layout = page.landscape;
+      if (layout != null) yield* layout.blocks;
     }
   }
 
@@ -457,9 +442,28 @@ sealed class RidePageSpec {
     this.leaveButton = false,
     this.hideWorkoutBadge = false,
     this.hideOnDataSaver = false,
+    this.landscape,
   });
 
   final String title;
+
+  /// La disposition propre au téléphone tenu en paysage, `null` quand le profil
+  /// n'en décrit pas : celle du portrait sert alors dans les deux sens. Seul le
+  /// contenu change, la page reste la même (titre, menu, clé).
+  final LapPageLayout? landscape;
+
+  /// Le contenu à dessiner selon l'orientation, `null` pour la carte plein
+  /// écran qui n'en a pas.
+  LapPageLayout? layoutFor({required bool landscape}) {
+    if (landscape && this.landscape != null) return this.landscape;
+    return switch (this) {
+      MapPageSpec() => null,
+      GridPageSpec(:final rows, :final cols, :final cells, :final dividers) =>
+        LapGridLayout(rows: rows, cols: cols, cells: cells, dividers: dividers),
+      ListPageSpec(:final blocks, :final cols) => LapBlocksLayout(blocks, cols: cols),
+      LapListPageSpec(:final layout) => layout,
+    };
+  }
 
   /// Cette page porte-t-elle la carte — page carte plein écran, ou grille où
   /// une case la contient ([MapBlock]) ? C'est sur elle que le WebView est
@@ -548,6 +552,14 @@ sealed class RidePageSpec {
     final leaveButton = raw['leave_button'] == true;
     final hideWorkoutBadge = raw['hide_workout_badge'] == true;
     final hideOnDataSaver = raw['hide_on_data_saver'] == true;
+    // Le genre vient de la page : seule une page de tours dit dans sa
+    // disposition paysage si elle est en grille (`layout`).
+    final landscape = switch ((raw['landscape'], raw['kind'])) {
+      (final Map map, 'grid') => LapGridLayout.parse(map),
+      (final Map map, 'list') => LapBlocksLayout.parse(map),
+      (final Map map, 'laps') => LapPageLayout.parse(map),
+      _ => null,
+    };
 
     return switch (raw['kind']) {
       // Jamais derrière le menu, et pas par oubli : la carte est le WebView
@@ -567,6 +579,7 @@ sealed class RidePageSpec {
           leaveButton: leaveButton,
           hideWorkoutBadge: hideWorkoutBadge,
           hideOnDataSaver: hideOnDataSaver,
+          landscape: landscape,
         ),
       'list' => ListPageSpec.parse(
           raw,
@@ -580,6 +593,7 @@ sealed class RidePageSpec {
           leaveButton: leaveButton,
           hideWorkoutBadge: hideWorkoutBadge,
           hideOnDataSaver: hideOnDataSaver,
+          landscape: landscape,
         ),
       'laps' => LapListPageSpec.parse(
           raw,
@@ -593,6 +607,7 @@ sealed class RidePageSpec {
           leaveButton: leaveButton,
           hideWorkoutBadge: hideWorkoutBadge,
           hideOnDataSaver: hideOnDataSaver,
+          landscape: landscape,
         ),
       _ => null,
     };
@@ -669,6 +684,7 @@ class GridPageSpec extends RidePageSpec {
     super.leaveButton,
     super.hideWorkoutBadge,
     super.hideOnDataSaver,
+    super.landscape,
   });
 
   final int rows;
@@ -706,6 +722,7 @@ class GridPageSpec extends RidePageSpec {
       leaveButton: leaveButton,
       hideWorkoutBadge: hideWorkoutBadge,
       hideOnDataSaver: hideOnDataSaver,
+      landscape: _landscapeFor(landscape, hostsMap: false),
     );
   }
 
@@ -725,6 +742,7 @@ class GridPageSpec extends RidePageSpec {
     bool leaveButton = false,
     bool hideWorkoutBadge = false,
     bool hideOnDataSaver = false,
+    LapPageLayout? landscape,
   }) {
     final rows = _gridSide(raw['rows']);
     final cols = _gridSide(raw['cols']);
@@ -756,7 +774,31 @@ class GridPageSpec extends RidePageSpec {
       leaveButton: leaveButton,
       hideWorkoutBadge: hideWorkoutBadge,
       hideOnDataSaver: hideOnDataSaver && !hostsMap,
+      landscape: _landscapeFor(landscape, hostsMap: hostsMap),
     );
+  }
+}
+
+/// La disposition paysage telle qu'on peut la dessiner. La carte suit le
+/// portrait : une page qui la porte doit garder sa case ([hostsMap]), sinon la
+/// disposition est abandonnée — le WebView n'aurait plus de place ; ailleurs,
+/// une case carte est retirée (une seule carte par profil). Une liste n'en
+/// porte jamais. `null` s'il ne reste rien.
+LapPageLayout? _landscapeFor(LapPageLayout? layout, {required bool hostsMap}) {
+  switch (layout) {
+    case null:
+      return null;
+    case LapGridLayout(:final rows, :final cols, :final cells, :final dividers):
+      if (hostsMap) {
+        return cells.any((cell) => cell.block is MapBlock) ? layout : null;
+      }
+      final kept = [for (final cell in cells) if (cell.block is! MapBlock) cell];
+      if (kept.isEmpty) return null;
+      return LapGridLayout(rows: rows, cols: cols, cells: kept, dividers: dividers);
+    case LapBlocksLayout(:final placements, :final cols):
+      if (hostsMap) return null;
+      final kept = [for (final entry in placements) if (entry.block is! MapBlock) entry];
+      return kept.isEmpty ? null : LapBlocksLayout(kept, cols: cols);
   }
 }
 
@@ -843,6 +885,7 @@ class ListPageSpec extends RidePageSpec {
     super.leaveButton,
     super.hideWorkoutBadge,
     super.hideOnDataSaver,
+    super.landscape,
   });
 
   final List<ListBlockPlacement> blocks;
@@ -868,6 +911,7 @@ class ListPageSpec extends RidePageSpec {
     bool leaveButton = false,
     bool hideWorkoutBadge = false,
     bool hideOnDataSaver = false,
+    LapPageLayout? landscape,
   }) {
     final cols = raw['cols'] is num
         ? (raw['cols'] as num).toInt().clamp(1, maxCols)
@@ -890,6 +934,7 @@ class ListPageSpec extends RidePageSpec {
       leaveButton: leaveButton,
       hideWorkoutBadge: hideWorkoutBadge,
       hideOnDataSaver: hideOnDataSaver,
+      landscape: _landscapeFor(landscape, hostsMap: false),
     );
   }
 }
@@ -961,6 +1006,7 @@ class LapListPageSpec extends RidePageSpec {
     super.leaveButton,
     super.hideWorkoutBadge,
     super.hideOnDataSaver,
+    super.landscape,
   });
 
   final String series;
@@ -982,6 +1028,7 @@ class LapListPageSpec extends RidePageSpec {
     bool leaveButton = false,
     bool hideWorkoutBadge = false,
     bool hideOnDataSaver = false,
+    LapPageLayout? landscape,
   }) {
     final layout = LapPageLayout.parse(raw);
     // Une page de tours sans le moindre composant n'a rien à montrer une fois
@@ -1000,6 +1047,7 @@ class LapListPageSpec extends RidePageSpec {
       leaveButton: leaveButton,
       hideWorkoutBadge: hideWorkoutBadge,
       hideOnDataSaver: hideOnDataSaver,
+      landscape: _landscapeFor(landscape, hostsMap: false),
     );
   }
 }
@@ -1014,6 +1062,9 @@ class LapListPageSpec extends RidePageSpec {
 sealed class LapPageLayout {
   const LapPageLayout();
 
+  /// Les composants posés, dans l'ordre du document.
+  Iterable<DashboardBlock> get blocks;
+
   static LapPageLayout? parse(Map<dynamic, dynamic> raw) {
     return raw['layout'] == 'grid'
         ? LapGridLayout.parse(raw)
@@ -1027,9 +1078,12 @@ sealed class LapPageLayout {
 /// [ListBlockPlacement]) : rien ne distingue les deux dispositions une fois
 /// le tour choisi, c'est la même page qui défile.
 class LapBlocksLayout extends LapPageLayout {
-  const LapBlocksLayout(this.blocks, {this.cols = 1});
+  const LapBlocksLayout(this.placements, {this.cols = 1});
 
-  final List<ListBlockPlacement> blocks;
+  final List<ListBlockPlacement> placements;
+
+  @override
+  Iterable<DashboardBlock> get blocks => [for (final placement in placements) placement.block];
   final int cols;
 
   static LapBlocksLayout? parse(Map<dynamic, dynamic> raw) {
@@ -1059,6 +1113,9 @@ class LapGridLayout extends LapPageLayout {
   final int cols;
   final List<GridCell> cells;
   final List<GridDivider> dividers;
+
+  @override
+  Iterable<DashboardBlock> get blocks => [for (final cell in cells) cell.block];
 
   static LapGridLayout? parse(Map<dynamic, dynamic> raw) {
     final rows = _gridSide(raw['rows']);

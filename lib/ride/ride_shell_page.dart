@@ -583,9 +583,19 @@ class _RideShellPageState extends State<RideShellPage>
   /// page, pour ne pas redimensionner le WebView à chaque aller-retour.
   Rect? _mapHole;
 
+  /// Le sens dans lequel [_mapHole] a été mesuré : la case n'est pas au même
+  /// endroit dans l'autre, et la page de la carte n'est pas forcément à l'écran
+  /// au moment où l'on tourne le téléphone.
+  Orientation? _mapHoleOrientation;
+
   void _onMapHole(Rect hole) {
-    if (!mounted || hole == _mapHole) return;
-    setState(() => _mapHole = hole);
+    if (!mounted) return;
+    final orientation = MediaQuery.orientationOf(context);
+    if (hole == _mapHole && orientation == _mapHoleOrientation) return;
+    setState(() {
+      _mapHole = hole;
+      _mapHoleOrientation = orientation;
+    });
     // La case n'atteint ni l'encoche ni le bandeau : la page n'a plus de
     // zone obstruée à contourner.
     _publishInsets();
@@ -593,7 +603,8 @@ class _RideShellPageState extends State<RideShellPage>
 
   /// Le cadre du WebView dans la pile : la case carte quand elle est posée et
   /// mesurée, sinon tout le cadre des pages.
-  Rect? get _webRect => _mapHosted ? _mapHole : null;
+  Rect? get _webRect =>
+      _mapHosted && _mapHoleOrientation == MediaQuery.orientationOf(context) ? _mapHole : null;
 
   /// La carte est-elle sous les yeux ?
   ///

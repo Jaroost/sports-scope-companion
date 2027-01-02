@@ -328,7 +328,17 @@ class DashboardPage extends StatelessWidget {
             // Moins d'écart qu'avant : un titre discret n'a pas besoin d'être
             // détaché de ce qu'il nomme, et cette page ne doit pas défiler.
             const SizedBox(height: 8),
-            Expanded(child: _body(selectedLap, pickLap)),
+            Expanded(
+              // `Builder` : seule la page qui se dessine a besoin de savoir dans
+              // quel sens le téléphone est tenu.
+              child: Builder(
+                builder: (context) => _body(
+                  selectedLap,
+                  pickLap,
+                  landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -343,21 +353,14 @@ class DashboardPage extends StatelessWidget {
 
   Widget _body(
     ValueNotifier<RideLap?>? selectedLap,
-    ValueNotifier<VoidCallback?>? pickLap,
-  ) =>
+    ValueNotifier<VoidCallback?>? pickLap, {
+    required bool landscape,
+  }) =>
       switch (page) {
         // La carte ne passe jamais par ici : la coquille la peint au fond de la
         // pile, et cette page-ci n'est même pas construite pour elle.
         MapPageSpec() => const SizedBox.shrink(),
-        final ListPageSpec list => _listBody(list),
-        final GridPageSpec grid => DashboardGrid(
-            rows: grid.rows,
-            cols: grid.cols,
-            cells: grid.cells,
-            dividers: grid.dividers,
-            cellBuilder: _block,
-            onMeasured: onGridMeasured,
-          ),
+        ListPageSpec() || GridPageSpec() => _layout(page.layoutFor(landscape: landscape)!),
         final LapListPageSpec laps => LapListBody(
             spec: laps,
             sources: sources,
@@ -368,8 +371,18 @@ class DashboardPage extends StatelessWidget {
           ),
       };
 
-  Widget _listBody(ListPageSpec list) =>
-      DashboardListBody(blocks: list.blocks, cols: list.cols, blockBuilder: _block);
+  Widget _layout(LapPageLayout layout) => switch (layout) {
+        LapBlocksLayout(:final placements, :final cols) =>
+          DashboardListBody(blocks: placements, cols: cols, blockBuilder: _block),
+        LapGridLayout(:final rows, :final cols, :final cells, :final dividers) => DashboardGrid(
+            rows: rows,
+            cols: cols,
+            cells: cells,
+            dividers: dividers,
+            cellBuilder: _block,
+            onMeasured: onGridMeasured,
+          ),
+      };
 
   /// Le composant d'un bloc. `switch` exhaustif sur la hiérarchie scellée :
   /// ajouter un composant fait échouer la compilation ici, plutôt que de le

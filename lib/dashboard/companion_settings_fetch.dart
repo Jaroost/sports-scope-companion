@@ -42,7 +42,7 @@ Future<SettingsFetchStatus> refreshCompanionSettings(
   // n'existe avant qu'une page de grille ait été posée une première fois : le
   // site le sait, et annonce alors un téléphone ordinaire plutôt que de
   // prétendre connaître celui-ci.
-  final result = await fetch.run(grid: store.grid);
+  final result = await fetch.run(grid: store.grid, gridLandscape: store.gridLandscape);
   if (result.status != SettingsFetchStatus.ok) return result.status;
   await store.record(result.document);
 
@@ -157,22 +157,24 @@ class CompanionSettingsFetch {
   /// chaîne. Elle ne vient d'aucune saisie — deux entiers arrondis par
   /// [CompanionSettingsStore.recordGrid] — et la requête part sans elle tant
   /// qu'aucune page n'a été mesurée.
-  static String _scriptFor(Size? grid) {
-    final query = grid == null
-        ? ''
-        : '?grid=${grid.width.round()}x${grid.height.round()}';
-    return _script.replaceAll('__QUERY__', query);
+  static String _scriptFor(Size? grid, Size? gridLandscape) {
+    final params = [
+      if (grid != null) 'grid=${grid.width.round()}x${grid.height.round()}',
+      if (gridLandscape != null)
+        'grid_land=${gridLandscape.width.round()}x${gridLandscape.height.round()}',
+    ];
+    return _script.replaceAll('__QUERY__', params.isEmpty ? '' : '?${params.join('&')}');
   }
 
   /// [grid] : ce que le tableau de bord a mesuré, s'il a déjà été affiché.
-  Future<SettingsFetchResult> run({Size? grid}) async {
+  Future<SettingsFetchResult> run({Size? grid, Size? gridLandscape}) async {
     // Économie de données : voir RouteCatalogFetch.run. Le tableau de bord et
     // le budget de charge déjà en cache restent affichés tels quels.
     if (NetworkPolicy.dataSaverEnabled) {
       return const SettingsFetchResult(SettingsFetchStatus.failed);
     }
 
-    final script = _scriptFor(grid);
+    final script = _scriptFor(grid, gridLandscape);
     final answer = Completer<SettingsFetchResult>();
     late final WebViewController controller;
     Timer? retries;

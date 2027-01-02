@@ -208,7 +208,9 @@ class _LapListBodyState extends State<LapListBody> {
   /// pour la même raison, qu'entre [ListPageSpec] et [GridPageSpec] sur une
   /// page de mesures.
   Widget _body(List<RideLap> laps, int selected) =>
-      switch (widget.spec.layout) {
+      switch (widget.spec.layoutFor(
+        landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
+      )!) {
         final LapBlocksLayout list =>
           _listBody(list, laps: laps, selected: selected),
         final LapGridLayout grid => DashboardGrid(
@@ -241,7 +243,7 @@ class _LapListBodyState extends State<LapListBody> {
       ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
         child: DashboardListBody(
-          blocks: list.blocks,
+          blocks: list.placements,
           cols: list.cols,
           controller: _scrollController,
           blockBuilder: (block) => _block(block, laps: laps, selected: selected),

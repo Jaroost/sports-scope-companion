@@ -50,6 +50,7 @@ class CompanionSettingsStore extends ChangeNotifier {
   String? _selectedKey;
   DateTime? _updatedAt;
   Size? _grid;
+  Size? _gridLandscape;
 
   CompanionSettings get settings => _settings;
 
@@ -66,6 +67,10 @@ class CompanionSettingsStore extends ChangeNotifier {
   /// profils, elle part avec la même requête, et deux nombres ne valent pas un
   /// second fichier à ouvrir au lancement.
   Size? get grid => _grid;
+
+  /// La même, téléphone en paysage : un autre format, que l'éditeur dessine à
+  /// part. Reconnue à sa forme, plus large que haute.
+  Size? get gridLandscape => _gridLandscape;
 
   /// Le profil de la sortie. Jamais nul : à défaut de choix, ou si le site a
   /// supprimé celui qu'on avait retenu, c'est le premier de la liste.
@@ -135,6 +140,7 @@ class CompanionSettingsStore extends ChangeNotifier {
           _selectedKey = decoded['selected'] as String?;
           _updatedAt = DateTime.tryParse(decoded['updated_at'] as String? ?? '');
           _grid = _sizeOf(decoded['grid']);
+          _gridLandscape = _sizeOf(decoded['grid_land']);
         }
       }
     } catch (e) {
@@ -178,9 +184,14 @@ class CompanionSettingsStore extends ChangeNotifier {
   Future<void> recordGrid(Size size) async {
     final rounded =
         Size(size.width.roundToDouble(), size.height.roundToDouble());
-    if (rounded == _grid || rounded.isEmpty) return;
+    final landscape = rounded.width > rounded.height;
+    if (rounded == (landscape ? _gridLandscape : _grid) || rounded.isEmpty) return;
 
-    _grid = rounded;
+    if (landscape) {
+      _gridLandscape = rounded;
+    } else {
+      _grid = rounded;
+    }
     await _write();
   }
 
@@ -231,6 +242,8 @@ class CompanionSettingsStore extends ChangeNotifier {
           'updated_at': _updatedAt?.toIso8601String(),
           if (_grid case final grid?)
             'grid': {'width': grid.width, 'height': grid.height},
+          if (_gridLandscape case final grid?)
+            'grid_land': {'width': grid.width, 'height': grid.height},
         }),
         flush: true,
       );
